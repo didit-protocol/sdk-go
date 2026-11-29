@@ -21,6 +21,7 @@ type MessagesService struct {
 	Conversations  *MessagesConversationsService
 	Feedback       *MessagesFeedbackService
 	Rules          *MessagesRulesService
+	Senders        *MessagesSendersService
 	TelegramLinks  *MessagesTelegramLinksService
 	Templates      *MessagesTemplatesService
 }
@@ -214,6 +215,11 @@ func (r *MessagesService) RetrieveSettings(ctx context.Context, opts ...option.R
 //
 // **Callback URL.** Give `callback_url` to receive this message's status events
 // at a URL of your own, besides your webhook destinations.
+//
+// **Sender.** `from` names one of the senders `GET /v3/messages/senders/`
+// lists, to send from it instead of the channel's default (for example Didit's
+// shared WhatsApp number instead of your own, or Didit's Telegram bot instead
+// of yours). Only registered senders are accepted.
 //
 // **Telegram.** Telegram reaches only people who opted in: create an opt-in
 // link with `POST /v3/messages/telegram/links/`, show it to the person, and
@@ -564,6 +570,36 @@ type MessagesRulesService struct {
 func (r *MessagesRulesService) Create(ctx context.Context, params MessagesRulesCreateParams, opts ...option.RequestOption) (*MessagesRulesCreateResponse, error) {
 	res := new(MessagesRulesCreateResponse)
 	if _, err := r.client.do(ctx, &apiRequest{method: http.MethodPost, path: "/v3/messages/rules/", params: params, body: bodyJSON}, res, opts); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+// MessagesSendersService holds the messages senders operations. Use it through
+// Client.Messages.Senders.
+type MessagesSendersService struct {
+	client *Client
+}
+
+// List: List senders.
+//
+// The senders your application can send from, per channel: Didit's shared ones
+// and your own (a connected WhatsApp Business number, your own Telegram bot,
+// the SMS sender name and email domain you set in Customization). `default`
+// marks the one a message with no `from` goes out from; pass another one's `id`
+// as `from` in `POST /v3/messages/` to send from it.
+//
+// Connect your own WhatsApp number or Telegram bot in the console, under
+// Messages > Channels. Your own Telegram bot is the default as soon as it is
+// connected: your opt-in links open it and your messages go out from it. The
+// bot token is stored encrypted and never returned.
+//
+// A scoped API key needs read access to messages.
+//
+//	GET /v3/messages/senders/
+func (r *MessagesSendersService) List(ctx context.Context, opts ...option.RequestOption) (*MessageSenderList, error) {
+	res := new(MessageSenderList)
+	if _, err := r.client.do(ctx, &apiRequest{method: http.MethodGet, path: "/v3/messages/senders/"}, res, opts); err != nil {
 		return nil, err
 	}
 	return res, nil
@@ -1213,6 +1249,14 @@ type MessagesSendParams struct {
 	// as does an id that is not one of your application's configurations or a
 	// configuration that lists no channel Messages can send on.
 	ConfigurationID Opt[string] `json:"configuration_id"`
+
+	// The `id` of one of your registered senders (`GET /v3/messages/senders/`) to
+	// send from, used on that sender's channel, which `channels` must list; every
+	// other channel goes out from its default sender. Sending from Didit's WhatsApp
+	// number while your own is connected, or the other way round, is the use. A
+	// sender that is not registered is refused (`400 sender_not_found`; `400
+	// sender_channel_not_requested` when `channels` does not list its channel).
+	From Opt[string] `json:"from"`
 }
 
 // MarshalJSON encodes the fields that are set.
@@ -2001,6 +2045,99 @@ type MessagesRulesCreateResponse struct {
 func (r *MessagesRulesCreateResponse) UnmarshalJSON(data []byte) error {
 	return unmarshalResponse(data, r, &r.JSON)
 }
+
+// MessageSenderList is a response object.
+type MessageSenderList struct {
+	Count int64 `json:"count"`
+
+	// Always `null`: the list is short and not paginated.
+	Next string `json:"next"`
+
+	// Always `null`.
+	Previous string          `json:"previous"`
+	Results  []MessageSender `json:"results"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes MessageSenderList leniently.
+func (r *MessageSenderList) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// MessageSender is a response object.
+type MessageSender struct {
+	// What `from` names: `didit-sms`, `didit-whatsapp`, `didit-telegram`,
+	// `didit-email`, or your own: `whatsapp-<number id>`, `telegram-<bot id>`,
+	// `own-email`.
+	ID      string               `json:"id"`
+	Channel MessageSenderChannel `json:"channel"`
+
+	// `didit`: Didit's shared sender; `customer`: your own (a connected WhatsApp
+	// Business number, your own Telegram bot, your own email domain).
+	Kind MessageSenderKind `json:"kind"`
+
+	// What the recipient sees: the SMS sender name, the WhatsApp number's name, the
+	// bot's `@username` or the email address.
+	Name string `json:"name"`
+
+	// `unavailable`: the sender is not configured, so a message from it is refused
+	// (`channel_unavailable`).
+	Status MessageSenderStatus `json:"status"`
+
+	// Whether a message with no `from` goes out from it on its channel.
+	Default bool `json:"default"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes MessageSender leniently.
+func (r *MessageSender) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// MessageSenderChannel is a string with known values below. The set is open:
+// other values may appear and never cause an error.
+type MessageSenderChannel string
+
+// Known values of MessageSenderChannel.
+const (
+	MessageSenderChannelSMS      MessageSenderChannel = "sms"
+	MessageSenderChannelWhatsapp MessageSenderChannel = "whatsapp"
+	MessageSenderChannelTelegram MessageSenderChannel = "telegram"
+	MessageSenderChannelEmail    MessageSenderChannel = "email"
+)
+
+// MessageSenderKind: `didit`: Didit's shared sender; `customer`: your own (a
+// connected WhatsApp Business number, your own Telegram bot, your own email
+// domain).
+//
+// MessageSenderKind is a string with known values below. The set is open: other
+// values may appear and never cause an error.
+type MessageSenderKind string
+
+// Known values of MessageSenderKind.
+const (
+	MessageSenderKindDidit    MessageSenderKind = "didit"
+	MessageSenderKindCustomer MessageSenderKind = "customer"
+)
+
+// MessageSenderStatus: `unavailable`: the sender is not configured, so a
+// message from it is refused (`channel_unavailable`).
+//
+// MessageSenderStatus is a string with known values below. The set is open:
+// other values may appear and never cause an error.
+type MessageSenderStatus string
+
+// Known values of MessageSenderStatus.
+const (
+	MessageSenderStatusActive      MessageSenderStatus = "active"
+	MessageSenderStatusUnavailable MessageSenderStatus = "unavailable"
+)
 
 // TelegramLinkRequest is a request object.
 type TelegramLinkRequest struct {
