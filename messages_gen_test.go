@@ -327,6 +327,18 @@ func TestMessagesRulesCreate(t *testing.T) {
 	expectFields(t, res.JSON, []string{"rule_id"})
 }
 
+func TestMessagesSendersList(t *testing.T) {
+	client, mock := newMockClient(t, 200, "application/json", `{"count":5,"next":null,"previous":null,"results":[{"id":"didit-sms","channel":"sms","kind":"didit","name":"Acme","status":"active","default":true},{"id":"didit-whatsapp","channel":"whatsapp","kind":"didit","name":"Didit","status":"active","default":false},{"id":"whatsapp-\u003cnumber id\u003e","channel":"whatsapp","kind":"customer","name":"Acme Shop","status":"active","default":true},{"id":"didit-telegram","channel":"telegram","kind":"didit","name":"@example_bot","status":"active","default":true},{"id":"didit-email","channel":"email","kind":"didit","name":"Acme Shop (email sender)","status":"active","default":true}]}`)
+	res, err := client.Messages.Senders.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := mock.single(t)
+	req.expect(t, "GET", "/v3/messages/senders/")
+	req.expectAPIKey(t)
+	expectFields(t, res.JSON, []string{"count", "results"})
+}
+
 func TestMessagesTelegramLinksCreate(t *testing.T) {
 	client, mock := newMockClient(t, 201, "application/json", `{"url":"https://example.invalid/example_bot?start=example-token","expires_at":"2026-11-22T10:00:00Z"}`)
 	var params didit.TelegramLinkRequest
