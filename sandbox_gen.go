@@ -19,6 +19,9 @@ type SandboxService struct {
 // Read the sandbox catalog Didit serves for testing. Authenticate with your
 // application's API key or access token; a sandbox session's `Session-Token`
 // also reads it, narrowed to the scenarios that session's workflow can produce.
+// A scoped API key needs the Sessions Read permission (Sessions Write includes
+// read). Workflow and approved-only limits do not narrow the catalog, which
+// holds no session data, and still apply on every session endpoint.
 // `scenarios`, `magic_values`, `risk_cases`, `sample_identity` and
 // `delivery_conventions` describe the mocked session outcomes and the values
 // that trigger them. `travel_rule` is the Didit Test VASP: its identity, the

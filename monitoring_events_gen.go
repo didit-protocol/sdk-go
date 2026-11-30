@@ -369,10 +369,12 @@ type MonitoringEventCreateRequestSession struct {
 	// Position of the event within the session. Returned as `session_sequence`.
 	Sequence Opt[int64] `json:"sequence"`
 
-	// Validated; not stored on the event.
+	// The page the visitor was on when the event happened. Stored and returned as
+	// `session_page_url` on the event detail.
 	PageURL Opt[string] `json:"page_url"`
 
-	// Validated; not stored on the event.
+	// Where the visitor came to that page from. Stored and returned as
+	// `session_referrer` on the event detail.
 	Referrer Opt[string] `json:"referrer"`
 }
 
@@ -1328,6 +1330,14 @@ type MonitoringEventDetail struct {
 
 	// `session.sequence` sent with the event.
 	SessionSequence int64 `json:"session_sequence"`
+
+	// `session.page_url` sent with the event: the page the visitor was on. `null`
+	// when the event carried none.
+	SessionPageURL string `json:"session_page_url"`
+
+	// `session.referrer` sent with the event: where the visitor came to that page
+	// from. `null` when the event carried none.
+	SessionReferrer string `json:"session_referrer"`
 
 	// Promoted from `payload.table_id`.
 	TableID string `json:"table_id"`

@@ -18,8 +18,15 @@ type BusinessesService struct {
 
 // BatchDelete: Batch delete businesses.
 //
-// **Permanently delete** businesses - this cannot be undone. For blocking
-// prefer [Update Business
+// **Permanently delete** businesses (companies) and everything about them -
+// this cannot be undone. Each company is deleted with its Business Verification
+// (KYB) sessions, the verifications those sessions created, the transactions
+// only that company took part in, the cases only about it, the list entries
+// about it (blocklists included) and its documents and files. A transaction
+// shared with another person or company stays, with this company erased from
+// it. This endpoint deletes companies, not sessions: to delete a KYB session
+// and keep its company, use [Delete Session](/sessions-api/delete-session). For
+// blocking prefer [Update Business
 // Status](#patch-/v3/businesses/-vendor_data-/update-status/) with `BLOCKED`.
 //
 // **Filed regulatory reports:** if the selected data is in a finalized
@@ -292,9 +299,16 @@ func (r BusinessesBatchDeleteParams) MarshalJSON() ([]byte, error) {
 
 // BusinessesBatchDeleteResponse is a response object.
 type BusinessesBatchDeleteResponse struct {
-	// Number of businesses deleted (excludes vendor_data values that didn't match
-	// anything).
+	// Number of companies deleted (excludes values that didn't match anything).
 	Deleted int64 `json:"deleted"`
+
+	// Verification sessions deleted with the companies: their KYB sessions and the
+	// verifications those sessions created for key people and corporate owners.
+	DeletedVerifications int64 `json:"deleted_verifications"`
+
+	// Transactions deleted with the companies: those no other person or company
+	// took part in.
+	DeletedTransactions int64 `json:"deleted_transactions"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.

@@ -8416,6 +8416,11 @@ type SessionDecisionQuestionnaireResponsesSectionsItems struct {
 	// Stable node identifier of this form element within the questionnaire graph.
 	Value string `json:"value"`
 
+	// Key this answer is reported under. It equals `value` unless the question
+	// declares its own key, so questions that sit on branches one session cannot
+	// both take can report the same field.
+	FieldKey string `json:"field_key"`
+
 	// Type of the questionnaire element
 	ElementType string `json:"element_type"`
 

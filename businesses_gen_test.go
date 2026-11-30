@@ -11,7 +11,7 @@ import (
 )
 
 func TestBusinessesBatchDelete(t *testing.T) {
-	client, mock := newMockClient(t, 200, "application/json", `{"deleted":2}`)
+	client, mock := newMockClient(t, 200, "application/json", `{"deleted":2,"deleted_verifications":5,"deleted_transactions":12}`)
 	var params didit.BusinessesBatchDeleteParams
 	mustUnmarshal(t, `{"vendor_data_list":["company-123","company-456"]}`, &params)
 	res, err := client.Businesses.BatchDelete(context.Background(), params)
@@ -22,7 +22,7 @@ func TestBusinessesBatchDelete(t *testing.T) {
 	req.expect(t, "POST", "/v3/businesses/delete/")
 	req.expectAPIKey(t)
 	req.expectJSON(t, `{"vendor_data_list":["company-123","company-456"]}`)
-	expectFields(t, res.JSON, []string{"deleted"})
+	expectFields(t, res.JSON, []string{"deleted", "deleted_verifications", "deleted_transactions"})
 }
 
 func TestBusinessesCreate(t *testing.T) {
