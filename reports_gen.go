@@ -63,8 +63,10 @@ func (r *ReportsService) Retrieve(ctx context.Context, reportUUID string, opts .
 //
 // Requires read permissions for every resource covered by the report.
 // Application/API-key credentials must belong to the application in the path.
-// Member Bearer tokens must have access to the application. Also requires write
-// permissions for the resources being exported. Omit item_ids to run the
+// Member Bearer tokens must have access to the application. List exports
+// (sessions, transactions, businesses, people, companies, cases and SLA) need
+// read permissions only; compliance, event and list-entry exports also need
+// write permissions for the resources they cover. Omit item_ids to run the
 // original export again, optionally over a replacement date range. A report
 // created as a failed-item retry requires an explicit item_ids selection for
 // further retries. With item_ids, only the original requester (a non-null
