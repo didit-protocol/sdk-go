@@ -13,6 +13,8 @@ import (
 // BillingService holds the billing operations. Use it through Client.Billing.
 type BillingService struct {
 	client *Client
+
+	TopUpInvoices *BillingTopUpInvoicesService
 }
 
 // RetrieveBalance: Get credit balance.
@@ -36,6 +38,9 @@ func (r *BillingService) RetrieveBalance(ctx context.Context, opts ...option.Req
 // Top-ups are available on the Free, Growth and Scale plans, added at face
 // value with no discount or bonus, and last 12 months; Enterprise annual
 // contracts cannot top up.
+//
+// To pay by bank transfer instead, create a top-up invoice with `POST
+// /v3/billing/top-up-invoices/`.
 //
 // Two payment methods, chosen with `payment_method`:
 //
@@ -76,6 +81,93 @@ func (r *BillingService) RetrieveBalance(ctx context.Context, opts ...option.Req
 func (r *BillingService) TopUp(ctx context.Context, params BillingTopUpParams, opts ...option.RequestOption) (*BillingTopUpResponse, error) {
 	res := new(BillingTopUpResponse)
 	if _, err := r.client.do(ctx, &apiRequest{method: http.MethodPost, path: "/v3/billing/top-up/", params: params, body: bodyJSON}, res, opts); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+// BillingTopUpInvoicesService holds the billing top_up_invoices operations. Use
+// it through Client.Billing.TopUpInvoices.
+type BillingTopUpInvoicesService struct {
+	client *Client
+}
+
+// Create: Create a top-up invoice.
+//
+// Issue a USD invoice that tops up the organization's balance when it is paid
+// by bank transfer, from any bank, within **45 days**: the same invoice a
+// person creates in the console's Top up dialog. Built for finance teams that
+// automate top-ups: watch `GET /v3/billing/balance/`, create an invoice, pay
+// it, and follow it with `GET /v3/billing/top-up-invoices/{top_up_id}/`.
+//
+//   - **Amount.** `amount_in_dollars` is the credit, from **\$1,000 to
+//     \$20,000**, at most two decimals. Tax is added to the invoice when it
+//     applies, so `total` (what you transfer) can be higher than
+//     `credit_amount`.
+//   - **Paying it.** While `status` is `open` or `part_paid` and `amount_open`
+//     is above zero, transfer `amount_open` with `invoice_number` as the
+//     reference, to the account in `bank_details` (`routing_number` for ACH
+//     and US wires, `swift_code` for international wires). The organization's
+//     billing contacts also receive the invoice by email, and
+//     `hosted_invoice_url` and `invoice_pdf` show the same details. When
+//     `bank_details` is null, use `hosted_invoice_url`.
+//   - **Credit.** Only what arrives is added, when it arrives. A transfer of
+//     all of `total` adds `credit_amount`; a part payment adds credit in
+//     proportion to the share of `total` it pays, and the rest stays open with
+//     the same reference until `due_at`, the date stated on the invoice. If
+//     `total` has not all arrived by then, the status becomes `expired`; a
+//     transfer that still arrives with the reference is added for what it
+//     pays.
+//   - **One at a time.** While an invoice is open or part paid, another
+//     returns `409` `top_up_invoice_open` with `open_invoice`: pay what it
+//     still owes or wait for it to expire. A person can cancel an invoice in
+//     the console only while nothing has arrived.
+//   - **Billing details.** The invoice is issued to the company's legal name
+//     and address, which a person saves once in the console's billing details;
+//     until then the request returns `400` `billing_details_required` with the
+//     `missing` fields.
+//   - **Plans.** Available where top-ups are: the Free, Growth and Scale
+//     plans. Annual Enterprise contracts return `409` `top_up_not_allowed`.
+//
+// **Idempotency.** The `Idempotency-Key` header is required: a missing, blank
+// or longer-than-255-character key returns `400` `idempotency_key_required`.
+// Use one key per invoice you intend to create, store it, and reuse it only to
+// retry that same request: the same key and amount from the same credential
+// returns that invoice (`201`) in whatever state it is now, even paid,
+// cancelled or expired, so give payment instructions only while `status` is
+// `open` or `part_paid` and `amount_open` is above zero. The same key with
+// another amount, or from another credential, returns `409`
+// `idempotency_key_conflict`.
+//
+// **If a request fails.** A `502` `payment_provider_error` means the invoice's
+// state could not be confirmed. Retry with the same key: the retry returns the
+// invoice if it was issued, or `409` `top_up_not_completed` if nothing was
+// issued. Only after `top_up_not_completed` create a new invoice with a new
+// key; a new key after a `502` alone can find the first invoice still open
+// (`409` `top_up_invoice_open`).
+//
+//	POST /v3/billing/top-up-invoices/
+func (r *BillingTopUpInvoicesService) Create(ctx context.Context, params BillingTopUpInvoicesCreateParams, opts ...option.RequestOption) (*BillingTopUpInvoice, error) {
+	res := new(BillingTopUpInvoice)
+	if _, err := r.client.do(ctx, &apiRequest{method: http.MethodPost, path: "/v3/billing/top-up-invoices/", params: params, body: bodyJSON}, res, opts); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+// Retrieve: Get a top-up invoice.
+//
+// Read one of the organization's top-up invoices: its `status`, what arrived
+// (`amount_received`), what was added to the balance (`amount_credited`), what
+// is still to send (`amount_open`) and, while it can take a transfer, the
+// `bank_details`. Settle on `status` and the amounts, not on the timestamps,
+// and stop following it once `status` is `paid`, `expired`, `cancelled` or
+// `failed`.
+//
+//	GET /v3/billing/top-up-invoices/{top_up_id}/
+func (r *BillingTopUpInvoicesService) Retrieve(ctx context.Context, topUpID string, opts ...option.RequestOption) (*BillingTopUpInvoice, error) {
+	res := new(BillingTopUpInvoice)
+	if _, err := r.client.do(ctx, &apiRequest{method: http.MethodGet, path: "/v3/billing/top-up-invoices/{top_up_id}/", pathParams: []string{"top_up_id", topUpID}}, res, opts); err != nil {
 		return nil, err
 	}
 	return res, nil
@@ -355,3 +447,238 @@ const (
 	AgentIdentityTypeMcpConnection AgentIdentityType = "mcp_connection"
 	AgentIdentityTypeMemberToken   AgentIdentityType = "member_token"
 )
+
+// BillingTopUpInvoicesCreateParams holds the parameters of
+// Client.Billing.TopUpInvoices.Create.
+type BillingTopUpInvoicesCreateParams struct {
+	// The credit to add, in USD, **from 1,000 to 20,000**, with at most two
+	// decimals. Tax is added to the invoice when it applies. Required.
+	AmountInDollars float64 `json:"amount_in_dollars"`
+
+	// Your purchase order number, printed on the invoice.
+	PoNumber Opt[string] `json:"po_number"`
+}
+
+// MarshalJSON encodes the fields that are set.
+func (r BillingTopUpInvoicesCreateParams) MarshalJSON() ([]byte, error) {
+	return marshalParams(r)
+}
+
+// BillingTopUpInvoice: A top-up invoice paid by bank transfer: the same invoice
+// the console's Top up dialog issues. Read `status` and the amounts to know
+// where it stands; the timestamps only record events.
+type BillingTopUpInvoice struct {
+	// The invoice's identifier: read it again with `GET
+	// /v3/billing/top-up-invoices/{top_up_id}/`.
+	ID string `json:"id"`
+
+	// Always `bank_transfer`.
+	Lane BillingTopUpInvoiceLane `json:"lane"`
+
+	// `open`: waiting for the transfer. `part_paid`: part of `total` arrived and
+	// its share of the credit was added; send `amount_open` with the same reference
+	// before `due_at`. `paid`: `total` arrived and `credit_amount` was added.
+	// `expired`: `due_at` passed before all of `total` arrived; what arrived stays
+	// added, and a transfer that still arrives with the reference is added for what
+	// it pays. `cancelled`: a person cancelled it in the console before anything
+	// arrived (an invoice can no longer be cancelled once money arrived). `failed`:
+	// the invoice could not be issued; nothing was issued.
+	Status BillingTopUpInvoiceStatus `json:"status"`
+
+	// What is added to the balance when `total` is paid in full, in USD, before
+	// tax.
+	CreditAmount string `json:"credit_amount"`
+
+	// What the invoice asks for, in USD, tax included. It can be higher than
+	// `credit_amount`.
+	Total string `json:"total"`
+
+	// Tax on the invoice, in USD. `0.00` when none applies.
+	Tax string `json:"tax"`
+
+	// Always `usd`.
+	Currency BillingTopUpInvoiceCurrency `json:"currency"`
+
+	// What has arrived so far, in USD.
+	AmountReceived string `json:"amount_received"`
+
+	// What has been added to the balance so far, in USD. A part payment adds credit
+	// in proportion to the share of `total` it pays: 550.00 of a 1,100.00 invoice
+	// for 1,000.00 of credit adds 500.00.
+	AmountCredited string `json:"amount_credited"`
+
+	// What is still to send, in USD, while `status` is `open` or `part_paid`:
+	// transfer exactly this, with `invoice_number` as the reference. Ignore it once
+	// the invoice is closed.
+	AmountOpen string `json:"amount_open"`
+
+	// Always null for a top-up invoice.
+	Presented BillingTopUpInvoicePresented `json:"presented"`
+
+	// How it is paid, as billing history names it.
+	Method BillingTopUpInvoiceMethod `json:"method"`
+
+	// The invoice number. Put it in the transfer as the reference: a transfer
+	// without it cannot be matched to the invoice.
+	InvoiceNumber string `json:"invoice_number"`
+
+	// The invoice's page, with the bank details.
+	HostedInvoiceURL string `json:"hosted_invoice_url"`
+
+	// The invoice as a PDF.
+	InvoicePDF string `json:"invoice_pdf"`
+
+	// The purchase order number printed on the invoice, when one was sent.
+	PoNumber string `json:"po_number"`
+
+	// The due date stated on the invoice: use this value, never a formula. New
+	// invoices are due 45 days after they are issued; an invoice issued under
+	// earlier terms keeps the date it was issued with. If `total` has not all
+	// arrived by then, the status becomes `expired`; a paid invoice stays `paid`.
+	DueAt time.Time `json:"due_at"`
+
+	// When the latest transfer was confirmed, a part payment included. It does not
+	// mean the invoice is settled: read `status` and `amount_open`.
+	ConfirmedAt time.Time `json:"confirmed_at"`
+
+	// When the invoice failed, expired or was cancelled. Null for an open,
+	// part-paid or paid invoice.
+	ClosedAt time.Time `json:"closed_at"`
+
+	// Why it failed or expired, when it did.
+	FailureReason string `json:"failure_reason"`
+
+	// When it was issued.
+	CreatedAt time.Time `json:"created_at"`
+
+	// Where to send the money, while the invoice can take a transfer (`open` or
+	// `part_paid`). Null once it is closed, and also when the bank details cannot
+	// be read right now: then use `hosted_invoice_url`, which shows them too. Not
+	// part of `open_invoice` in an error.
+	BankDetails BillingTopUpInvoiceBankDetails `json:"bank_details"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes BillingTopUpInvoice leniently.
+func (r *BillingTopUpInvoice) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// BillingTopUpInvoiceLane: Always `bank_transfer`.
+//
+// BillingTopUpInvoiceLane is a string with known values below. The set is open:
+// other values may appear and never cause an error.
+type BillingTopUpInvoiceLane string
+
+// Known values of BillingTopUpInvoiceLane.
+const (
+	BillingTopUpInvoiceLaneBankTransfer BillingTopUpInvoiceLane = "bank_transfer"
+)
+
+// BillingTopUpInvoiceStatus: `open`: waiting for the transfer. `part_paid`:
+// part of `total` arrived and its share of the credit was added; send
+// `amount_open` with the same reference before `due_at`. `paid`: `total`
+// arrived and `credit_amount` was added. `expired`: `due_at` passed before all
+// of `total` arrived; what arrived stays added, and a transfer that still
+// arrives with the reference is added for what it pays. `cancelled`: a person
+// cancelled it in the console before anything arrived (an invoice can no longer
+// be cancelled once money arrived). `failed`: the invoice could not be issued;
+// nothing was issued.
+//
+// BillingTopUpInvoiceStatus is a string with known values below. The set is
+// open: other values may appear and never cause an error.
+type BillingTopUpInvoiceStatus string
+
+// Known values of BillingTopUpInvoiceStatus.
+const (
+	BillingTopUpInvoiceStatusOpen      BillingTopUpInvoiceStatus = "open"
+	BillingTopUpInvoiceStatusPartPaid  BillingTopUpInvoiceStatus = "part_paid"
+	BillingTopUpInvoiceStatusPaid      BillingTopUpInvoiceStatus = "paid"
+	BillingTopUpInvoiceStatusExpired   BillingTopUpInvoiceStatus = "expired"
+	BillingTopUpInvoiceStatusCancelled BillingTopUpInvoiceStatus = "cancelled"
+	BillingTopUpInvoiceStatusFailed    BillingTopUpInvoiceStatus = "failed"
+)
+
+// BillingTopUpInvoiceCurrency: Always `usd`.
+//
+// BillingTopUpInvoiceCurrency is a string with known values below. The set is
+// open: other values may appear and never cause an error.
+type BillingTopUpInvoiceCurrency string
+
+// Known values of BillingTopUpInvoiceCurrency.
+const (
+	BillingTopUpInvoiceCurrencyUsd BillingTopUpInvoiceCurrency = "usd"
+)
+
+// BillingTopUpInvoicePresented: Always null for a top-up invoice.
+type BillingTopUpInvoicePresented struct {
+	Amount   string `json:"amount"`
+	Currency string `json:"currency"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes BillingTopUpInvoicePresented leniently.
+func (r *BillingTopUpInvoicePresented) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// BillingTopUpInvoiceMethod: How it is paid, as billing history names it.
+type BillingTopUpInvoiceMethod struct {
+	Type string `json:"type"`
+	Name string `json:"name"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes BillingTopUpInvoiceMethod leniently.
+func (r *BillingTopUpInvoiceMethod) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// BillingTopUpInvoiceBankDetails: Where to send the money, while the invoice
+// can take a transfer (`open` or `part_paid`). Null once it is closed, and also
+// when the bank details cannot be read right now: then use
+// `hosted_invoice_url`, which shows them too. Not part of `open_invoice` in an
+// error.
+type BillingTopUpInvoiceBankDetails struct {
+	// Always `USD`.
+	Currency string `json:"currency"`
+
+	// What to send, in USD: the same as `amount_open`.
+	AmountDue string `json:"amount_due"`
+
+	// The account the money goes to.
+	AccountHolderName string `json:"account_holder_name"`
+
+	// The receiving bank.
+	BankName string `json:"bank_name"`
+
+	// The receiving account number.
+	AccountNumber string `json:"account_number"`
+
+	// For ACH and US wires.
+	RoutingNumber string `json:"routing_number"`
+
+	// For international wires.
+	SwiftCode string `json:"swift_code"`
+
+	// The invoice number. It must be in the transfer.
+	Reference string `json:"reference"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes BillingTopUpInvoiceBankDetails leniently.
+func (r *BillingTopUpInvoiceBankDetails) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}

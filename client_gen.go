@@ -71,6 +71,7 @@ func (c *Client) init() {
 	c.AuthenticationSetup = &AuthenticationSetupService{client: c}
 	c.Bank = &BankService{client: c}
 	c.Billing = &BillingService{client: c}
+	c.Billing.TopUpInvoices = &BillingTopUpInvoicesService{client: c}
 	c.BiometricTemplates = &BiometricTemplatesService{client: c}
 	c.Blocklist = &BlocklistService{client: c}
 	c.BusinessSessions = &BusinessSessionsService{client: c}

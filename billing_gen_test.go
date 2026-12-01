@@ -37,3 +37,30 @@ func TestBillingTopUp(t *testing.T) {
 	req.expectJSON(t, `{"amount_in_dollars":50}`)
 	expectFields(t, res.JSON, []string{"checkout_session_id", "checkout_session_url"})
 }
+
+func TestBillingTopUpInvoicesCreate(t *testing.T) {
+	client, mock := newMockClient(t, 201, "application/json", `{"id":"9a4f2c1e-7b3d-4e8a-a1c5-6f0d2b9e8c47","lane":"bank_transfer","status":"open","credit_amount":"5000.00","total":"5000.00","tax":"0.00","currency":"usd","amount_received":"0.00","amount_credited":"0.00","amount_open":"5000.00","presented":null,"method":{"type":"customer_balance","name":"Bank transfer"},"invoice_number":"7F3A2C1B-0012","hosted_invoice_url":"https://invoice.example.com/i/7F3A2C1B-0012","invoice_pdf":"https://invoice.example.com/i/7F3A2C1B-0012/pdf","po_number":"PO-88213","due_at":"2027-01-14T10:00:00Z","confirmed_at":null,"closed_at":null,"failure_reason":null,"created_at":"2026-11-30T10:00:00Z","bank_details":{"currency":"USD","amount_due":"5000.00","account_holder_name":"Didit","bank_name":"Example Bank, N.A.","account_number":"000123456789","routing_number":"000000000","swift_code":"EXAMUS33XXX","reference":"7F3A2C1B-0012"}}`)
+	var params didit.BillingTopUpInvoicesCreateParams
+	mustUnmarshal(t, `{"amount_in_dollars":5000,"po_number":"PO-88213"}`, &params)
+	res, err := client.Billing.TopUpInvoices.Create(context.Background(), params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := mock.single(t)
+	req.expect(t, "POST", "/v3/billing/top-up-invoices/")
+	req.expectAPIKey(t)
+	req.expectJSON(t, `{"amount_in_dollars":5000,"po_number":"PO-88213"}`)
+	expectFields(t, res.JSON, []string{"id", "lane", "status", "credit_amount", "total", "tax", "currency", "amount_received", "amount_credited", "amount_open", "method", "invoice_number", "hosted_invoice_url", "invoice_pdf", "po_number", "due_at", "created_at", "bank_details"})
+}
+
+func TestBillingTopUpInvoicesRetrieve(t *testing.T) {
+	client, mock := newMockClient(t, 200, "application/json", `{"id":"9a4f2c1e-7b3d-4e8a-a1c5-6f0d2b9e8c47","lane":"bank_transfer","status":"open","credit_amount":"5000.00","total":"5000.00","tax":"0.00","currency":"usd","amount_received":"0.00","amount_credited":"0.00","amount_open":"5000.00","presented":null,"method":{"type":"customer_balance","name":"Bank transfer"},"invoice_number":"7F3A2C1B-0012","hosted_invoice_url":"https://invoice.example.com/i/7F3A2C1B-0012","invoice_pdf":"https://invoice.example.com/i/7F3A2C1B-0012/pdf","po_number":"PO-88213","due_at":"2027-01-14T10:00:00Z","confirmed_at":null,"closed_at":null,"failure_reason":null,"created_at":"2026-11-30T10:00:00Z","bank_details":{"currency":"USD","amount_due":"5000.00","account_holder_name":"Didit","bank_name":"Example Bank, N.A.","account_number":"000123456789","routing_number":"000000000","swift_code":"EXAMUS33XXX","reference":"7F3A2C1B-0012"}}`)
+	res, err := client.Billing.TopUpInvoices.Retrieve(context.Background(), "top-up-id-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := mock.single(t)
+	req.expect(t, "GET", "/v3/billing/top-up-invoices/top-up-id-1/")
+	req.expectAPIKey(t)
+	expectFields(t, res.JSON, []string{"id", "lane", "status", "credit_amount", "total", "tax", "currency", "amount_received", "amount_credited", "amount_open", "method", "invoice_number", "hosted_invoice_url", "invoice_pdf", "po_number", "due_at", "created_at", "bank_details"})
+}
