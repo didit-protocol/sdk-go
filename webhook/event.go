@@ -62,6 +62,7 @@ const (
 	TypeTransactionCreated        Type = "transaction.created"
 	TypeTransactionStatusUpdated  Type = "transaction.status.updated"
 	TypeTravelRuleStatusUpdated   Type = "travel_rule.status.updated"
+	TypeWalletAlertTriggered      Type = "wallet.alert.triggered"
 	TypeWorkflowComplianceChanged Type = "workflow.compliance_changed"
 	TypeKYBRegistrySearchResolved Type = "kyb.registry_search.resolved"
 
@@ -278,7 +279,7 @@ const (
 	TransactionStatusAwaitingUser TransactionStatus = "AWAITING_USER"
 )
 
-// TransactionSeverity is the risk severity of a transaction.
+// TransactionSeverity is the risk severity of a transaction or a wallet.
 type TransactionSeverity string
 
 // Known transaction severities.
@@ -379,6 +380,85 @@ type TravelRuleStatusUpdatedEvent struct {
 	Rail TravelRuleRail
 	// Direction is the direction relative to the subject.
 	Direction Direction
+}
+
+// WalletAlertEvent is what happened to a wallet alert.
+type WalletAlertEvent string
+
+// Known values of WalletAlertEvent.
+const (
+	WalletAlertEventOpened   WalletAlertEvent = "opened"
+	WalletAlertEventReopened WalletAlertEvent = "reopened"
+	WalletAlertEventWorsened WalletAlertEvent = "worsened"
+)
+
+// WalletAlertStatus is the review status of a wallet alert.
+type WalletAlertStatus string
+
+// Known values of WalletAlertStatus.
+const (
+	WalletAlertStatusOpen        WalletAlertStatus = "OPEN"
+	WalletAlertStatusUnderReview WalletAlertStatus = "UNDER_REVIEW"
+	WalletAlertStatusEscalated   WalletAlertStatus = "ESCALATED"
+	WalletAlertStatusCleared     WalletAlertStatus = "CLEARED"
+)
+
+// WalletAlertCode is what raised a wallet alert.
+type WalletAlertCode string
+
+// Known values of WalletAlertCode.
+const (
+	WalletAlertCodeHighWalletRiskScore WalletAlertCode = "HIGH_WALLET_RISK_SCORE"
+	WalletAlertCodeSanctionsExposure   WalletAlertCode = "SANCTIONS_EXPOSURE"
+)
+
+// WalletScreeningSource is where a wallet screening came from.
+type WalletScreeningSource string
+
+// Known values of WalletScreeningSource.
+const (
+	WalletScreeningSourceAPI         WalletScreeningSource = "API"
+	WalletScreeningSourceManual      WalletScreeningSource = "MANUAL"
+	WalletScreeningSourceTransaction WalletScreeningSource = "TRANSACTION"
+	WalletScreeningSourceMonitoring  WalletScreeningSource = "MONITORING"
+)
+
+// WalletAlertTriggeredEvent is a wallet.alert.triggered webhook: a screened wallet's
+// alert opened, reopened or got worse.
+type WalletAlertTriggeredEvent struct {
+	EventEnvelope
+	// AlertID is the alert id.
+	AlertID string
+	// AlertEvent is what happened to the alert.
+	AlertEvent WalletAlertEvent
+	// AlertStatus is the review status.
+	AlertStatus WalletAlertStatus
+	// AlertCode is what raised the alert.
+	AlertCode WalletAlertCode
+	// AlertTitle is the alert code's English label.
+	AlertTitle string
+	// RiskScore is the wallet's risk score, 0 to 100.
+	RiskScore int64
+	// Severity is the risk severity of the wallet.
+	Severity TransactionSeverity
+	// SanctionsHit reports whether the screening found sanctions exposure.
+	SanctionsHit bool
+	// TriggeredAt is when the alert was last triggered; zero when not known.
+	TriggeredAt time.Time
+	// ScreenedAddressID is the screened address id.
+	ScreenedAddressID string
+	// WalletAddress is the wallet address, as it was screened.
+	WalletAddress string
+	// Blockchain is the chain of the wallet.
+	Blockchain string
+	// DominantRiskCategory is the wallet's main risk category; empty when the screening named none.
+	DominantRiskCategory string
+	// OngoingMonitoring reports whether ongoing monitoring is on for the address.
+	OngoingMonitoring bool
+	// ScreeningSource is where the last screening came from.
+	ScreeningSource WalletScreeningSource
+	// TransactionID is the transaction the wallet was screened for; empty outside transactions.
+	TransactionID string
 }
 
 // WorkflowComplianceChangedEvent is a workflow.compliance_changed webhook.

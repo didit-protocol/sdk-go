@@ -248,6 +248,79 @@ func TestTravelRuleEvent(t *testing.T) {
 	}
 }
 
+func TestWalletAlertEvent(t *testing.T) {
+	payload := with(envelope("wallet.alert.triggered"),
+		"alert_id", "aaaaaaaa-0000-4000-8000-000000000001",
+		"alert_event", "opened",
+		"alert_status", "OPEN",
+		"alert_code", "SANCTIONS_EXPOSURE",
+		"alert_title", "Sanctions exposure",
+		"risk_score", 92,
+		"severity", "CRITICAL",
+		"sanctions_hit", true,
+		"triggered_at", "2026-12-03T09:00:00.123456+00:00",
+		"screened_address_id", "bbbbbbbb-0000-4000-8000-000000000001",
+		"wallet_address", "0x1111111111111111111111111111111111111111",
+		"blockchain", "BASE",
+		"dominant_risk_category", "sanctions",
+		"ongoing_monitoring", true,
+		"screening_source", "TRANSACTION",
+		"transaction_id", "cccccccc-0000-4000-8000-000000000001",
+	)
+	ev := verifyPayload(t, payload)
+	checkEnvelope(t, ev, webhook.TypeWalletAlertTriggered)
+	e, ok := ev.(*webhook.WalletAlertTriggeredEvent)
+	if !ok {
+		t.Fatalf("got %T", ev)
+	}
+	want := webhook.WalletAlertTriggeredEvent{
+		EventEnvelope:        e.EventEnvelope,
+		AlertID:              "aaaaaaaa-0000-4000-8000-000000000001",
+		AlertEvent:           webhook.WalletAlertEventOpened,
+		AlertStatus:          webhook.WalletAlertStatusOpen,
+		AlertCode:            webhook.WalletAlertCodeSanctionsExposure,
+		AlertTitle:           "Sanctions exposure",
+		RiskScore:            92,
+		Severity:             webhook.TransactionSeverityCritical,
+		SanctionsHit:         true,
+		TriggeredAt:          time.Date(2026, 12, 3, 9, 0, 0, 123456000, time.UTC),
+		ScreenedAddressID:    "bbbbbbbb-0000-4000-8000-000000000001",
+		WalletAddress:        "0x1111111111111111111111111111111111111111",
+		Blockchain:           "BASE",
+		DominantRiskCategory: "sanctions",
+		OngoingMonitoring:    true,
+		ScreeningSource:      webhook.WalletScreeningSourceTransaction,
+		TransactionID:        "cccccccc-0000-4000-8000-000000000001",
+	}
+	if !e.TriggeredAt.Equal(want.TriggeredAt) {
+		t.Fatalf("TriggeredAt = %v, want %v", e.TriggeredAt, want.TriggeredAt)
+	}
+	want.TriggeredAt = e.TriggeredAt
+	if !reflect.DeepEqual(*e, want) {
+		t.Fatalf("wallet alert fields = %+v, want %+v", *e, want)
+	}
+
+	// Null fields are zero and values this version does not know are kept.
+	ev = verifyPayload(t, with(payload,
+		"alert_event", "some_future_event",
+		"alert_status", "SOME_FUTURE_STATUS",
+		"alert_code", "SOME_FUTURE_CODE",
+		"severity", "SOME_FUTURE_SEVERITY",
+		"screening_source", "SOME_FUTURE_SOURCE",
+		"triggered_at", nil,
+		"dominant_risk_category", nil,
+		"transaction_id", nil,
+	))
+	e = ev.(*webhook.WalletAlertTriggeredEvent)
+	if e.AlertEvent != "some_future_event" || e.AlertStatus != "SOME_FUTURE_STATUS" || e.AlertCode != "SOME_FUTURE_CODE" ||
+		e.Severity != "SOME_FUTURE_SEVERITY" || e.ScreeningSource != "SOME_FUTURE_SOURCE" {
+		t.Fatalf("future values = %+v", *e)
+	}
+	if !e.TriggeredAt.IsZero() || e.DominantRiskCategory != "" || e.TransactionID != "" {
+		t.Fatalf("null fields = %+v", *e)
+	}
+}
+
 func TestEnvelopeOnlyEvents(t *testing.T) {
 	cases := map[webhook.Type]reflect.Type{
 		webhook.TypeActivityCreated:           reflect.TypeOf(&webhook.ActivityCreatedEvent{}),
@@ -418,6 +491,7 @@ func TestEventInterfaceOnEveryType(t *testing.T) {
 		&webhook.BusinessStatusUpdatedEvent{}, &webhook.BusinessDataUpdatedEvent{},
 		&webhook.ActivityCreatedEvent{}, &webhook.TransactionCreatedEvent{},
 		&webhook.TransactionStatusUpdatedEvent{}, &webhook.TravelRuleStatusUpdatedEvent{},
+		&webhook.WalletAlertTriggeredEvent{},
 		&webhook.WorkflowComplianceChangedEvent{}, &webhook.KYBRegistrySearchResolvedEvent{},
 		&webhook.BankLinkCompletedEvent{}, &webhook.BankLinkCancelledEvent{},
 		&webhook.BankLinkExpiredEvent{}, &webhook.BankLinkFailedEvent{},
