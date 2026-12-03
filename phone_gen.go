@@ -6583,7 +6583,14 @@ func (r PhoneVerificationsListParams) MarshalJSON() ([]byte, error) {
 	return marshalParams(r)
 }
 
-// PhoneVerificationsListParamsStatus: Its status.
+// PhoneVerificationsListParamsStatus: Its status: `pending` (a code went out
+// and can still be checked), `verified` (a code was checked right, or the
+// verification was approved), `not_delivered` (still pending, and the network
+// reported its last code undelivered), `expired` (its code window ended before
+// a right check), `blocked` (Didit stopped it: a fraud rule, a block list or
+// the risk check refused its send, it was declined, for example after too many
+// wrong codes, or every send it made was refused, for example by a velocity
+// limit or the daily cap, so it never held a code), or `cancelled`.
 //
 // PhoneVerificationsListParamsStatus is a string with known values below. The
 // set is open: other values may appear and never cause an error.
@@ -6616,7 +6623,14 @@ type PhoneVerificationDetail struct {
 	// The verification.
 	VerificationID string `json:"verification_id"`
 
-	// Its status.
+	// Its status: `pending` (a code went out and can still be checked), `verified`
+	// (a code was checked right, or the verification was approved), `not_delivered`
+	// (still pending, and the network reported its last code undelivered),
+	// `expired` (its code window ended before a right check), `blocked` (Didit
+	// stopped it: a fraud rule, a block list or the risk check refused its send, it
+	// was declined, for example after too many wrong codes, or every send it made
+	// was refused, for example by a velocity limit or the daily cap, so it never
+	// held a code), or `cancelled`.
 	Status PhoneVerificationDetailStatus `json:"status"`
 
 	// The number.
@@ -6652,7 +6666,14 @@ func (r *PhoneVerificationDetail) UnmarshalJSON(data []byte) error {
 	return unmarshalResponse(data, r, &r.JSON)
 }
 
-// PhoneVerificationDetailStatus: Its status.
+// PhoneVerificationDetailStatus: Its status: `pending` (a code went out and can
+// still be checked), `verified` (a code was checked right, or the verification
+// was approved), `not_delivered` (still pending, and the network reported its
+// last code undelivered), `expired` (its code window ended before a right
+// check), `blocked` (Didit stopped it: a fraud rule, a block list or the risk
+// check refused its send, it was declined, for example after too many wrong
+// codes, or every send it made was refused, for example by a velocity limit or
+// the daily cap, so it never held a code), or `cancelled`.
 //
 // PhoneVerificationDetailStatus is a string with known values below. The set is
 // open: other values may appear and never cause an error.
