@@ -244,7 +244,9 @@ type DatabaseValidationValidateParams struct {
 	// Driver licence state or territory of issue.
 	DriverLicenseState Opt[string] `json:"driver_license_state"`
 
-	// Driver licence version code (NZL).
+	// New Zealand only: the 3-digit version number printed on the licence card
+	// (field 5b, next to the licence number), for example 123. It changes each time
+	// a new card is issued. It is not the licence class or stage.
 	DriverLicenseVersion Opt[string] `json:"driver_license_version"`
 
 	// Passport number for government passport-verification services (NZL, IND,
