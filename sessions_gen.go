@@ -4390,9 +4390,9 @@ type SessionDecision struct {
 	// date_of_birth}. source_data: {identification_number, first_name, last_name,
 	// date_of_birth, gender}
 	//
-	// **COL (Colombia)**: screened_data: {document_number, document_type,
+	// **COL (Colombia)**: screened_data: {personal_number, date_of_issue,
 	// first_name, last_name}. source_data: {identification_number, first_name,
-	// last_name, full_name, date_of_birth, document_type}
+	// last_name, cedula_status}
 	//
 	// **CRI (Costa Rica)**: screened_data: {personal_number, first_name,
 	// last_name}. source_data: {identification_number, first_name, last_name,
@@ -4445,7 +4445,7 @@ type SessionDecision struct {
 	//
 	// **VEN (Venezuela)**: screened_data: {document_number, first_name, last_name}.
 	// source_data: {identification_number, first_name, last_name, full_name,
-	// gender, date_of_birth, document_type}
+	// date_of_birth}
 	DatabaseValidations []SessionDecisionDatabaseValidations `json:"database_validations"`
 
 	// Why a configured database validation produced no result, as `{code, message}`
@@ -11506,7 +11506,8 @@ type SessionDecisionDatabaseValidationsValidations struct {
 	// 422/451). ECU adds street, formatted_address, nationality, education,
 	// marital_status, spouse, mother_name, father_name, profession. PER adds
 	// paternal_name, maternal_name, verification_number, verification_letter. ESP
-	// adds document_type, expiration_date. VEN/COL add document_type.
+	// adds document_type, expiration_date. COL adds cedula_status. VEN returns only
+	// identification_number, first_name, last_name, full_name and date_of_birth.
 	SourceData map[string]any `json:"source_data"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
