@@ -342,6 +342,12 @@ type NetworkDetailResponse struct {
 	FirstActivityAt time.Time      `json:"first_activity_at"`
 	LastActivityAt  time.Time      `json:"last_activity_at"`
 
+	// When the earliest of the network's accounts first shows in its timeline: the
+	// oldest verification attempt, transaction, sign-in or rule hit of any member.
+	// first_activity_at is when the first link between members was seen, which can
+	// be later (for accounts linked by a payout wallet, the first payout).
+	FirstAccountAt time.Time `json:"first_account_at"`
+
 	// Aggregate stats for the network (e.g. member totals).
 	Stats map[string]any `json:"stats"`
 
@@ -1001,6 +1007,12 @@ type NetworkDetail struct {
 	SignalCoverage  map[string]any `json:"signal_coverage"`
 	FirstActivityAt time.Time      `json:"first_activity_at"`
 	LastActivityAt  time.Time      `json:"last_activity_at"`
+
+	// When the earliest of the network's accounts first shows in its timeline: the
+	// oldest verification attempt, transaction, sign-in or rule hit of any member.
+	// first_activity_at is when the first link between members was seen, which can
+	// be later (for accounts linked by a payout wallet, the first payout).
+	FirstAccountAt time.Time `json:"first_account_at"`
 
 	// Aggregate stats for the network (e.g. member totals).
 	Stats map[string]any `json:"stats"`
