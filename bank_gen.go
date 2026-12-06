@@ -121,6 +121,34 @@ func (r *BankService) CreateLink(ctx context.Context, params BankLinkCreateReque
 	return res, nil
 }
 
+// CreateManageLink: Create a manage link.
+//
+// On your server, verify that the connection belongs to the signed-in user
+// before you request a manage link. Open the single-use URL immediately. It
+// bypasses identity proof and expires in 15 minutes. Never email or log it.
+// Retrying the same operation with the same `Idempotency-Key` and the same
+// credential within 24 hours returns the original URL. The replay does not
+// survive deleting the connection: that retry answers `409
+// idempotency_key_forgotten`. Use a new key to issue a fresh link after use or
+// expiry.
+//
+// The person can review or stop sharing. After bank confirmation, the
+// revocation event reports `ended_by: end_user`. You can mint a link for a
+// one-time connection even when its persistent `manage_url` is null. After
+// collection, its page shows that access ended.
+//
+// Use an application client-credentials bearer token or an API key. A scoped
+// key needs `bank-data` write access. A full-access key also works.
+//
+//	POST /v3/bank/connections/{id}/manage-link/
+func (r *BankService) CreateManageLink(ctx context.Context, id string, opts ...option.RequestOption) (*BankManageLink, error) {
+	res := new(BankManageLink)
+	if _, err := r.client.do(ctx, &apiRequest{method: http.MethodPost, path: "/v3/bank/connections/{id}/manage-link/", pathParams: []string{"id", id}}, res, opts); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
 // DeleteConnection: Delete a bank connection.
 //
 // Deletes the connection's bank data and stops access at the bank. Deletion is
@@ -1136,9 +1164,36 @@ type BankLinkCreateRequest struct {
 	// connection ends itself and reads `status: revoked` with `status_reason:
 	// collection_complete`, and its data stays readable until
 	// `consent.retain_until`. `ongoing` keeps access open until the consent ends or
-	// someone stops it. With `institution_id` set, a bank that cannot keep access
-	// open answers `400 ongoing_access_not_available` before any screen. Without
-	// it, the bank picker lists only banks that can.
+	// someone stops it. With a preselected bank that cannot keep access open for
+	// the requested segment, you get `400 ongoing_access_not_available` with
+	// `field: institution_id`. Choose a bank that supports that segment, or request
+	// `access: one_time` without `consent_days` and with `allow_one_time_fallback`
+	// omitted or `false`. Both are ongoing-only: a `consent_days` value or
+	// `allow_one_time_fallback: true` with `one_time` answers another `400`.
+	// Without a preselected bank, a live link returns the same code with `field:
+	// access` if ongoing access is closed in the requested country, or in every
+	// country when you omit `country`. Choose an enabled country, or request
+	// `access: one_time` without `consent_days` and with `allow_one_time_fallback`
+	// omitted or `false`. A renewal link keeps the access mode of its connection,
+	// so you cannot change it to one-time. To extend existing access, send `renew`
+	// again once ongoing access is open for that bank. If a one-time read is
+	// acceptable instead, create a `connect` link without `connection_id`: it is a
+	// separate read and leaves the original expiry unchanged. In an enabled
+	// country, the picker lists banks that support ongoing access for the requested
+	// segment, and a bank that offers only a one-time read can appear disabled. If
+	// none qualify, the live request also fails with `field: access`.
+	// `allow_one_time_fallback: true` lets the person choose a one-time-only bank
+	// after confirming the reduced access on its own screen. It also helps when a
+	// preselected bank passed the creation-time checks but refuses ongoing access
+	// during sign-in. With no preselected bank, it also lets a link through in an
+	// enabled country where no bank is ready to keep access open for the requested
+	// segment: the same request answers `400` with `field: access` without the flag
+	// and `201` with it, because the picker then lists every bank and the person
+	// chooses a one-time read. It does not help when the country is not enabled for
+	// ongoing access or when a preselected bank cannot keep access open for the
+	// requested segment: those still answer `400`. If the country is unserved or
+	// offers no banks, you get `400 country_not_available` with `field: country`.
+	// Choose a country with coverage.
 	Access Opt[BankLinkCreateRequestAccess] `json:"access"`
 
 	// Optional. Without it the person picks among the countries your application
@@ -1227,11 +1282,18 @@ type BankLinkCreateRequest struct {
 	// connection.
 	Duplicates Opt[BankLinkCreateRequestDuplicates] `json:"duplicates"`
 
-	// With `ongoing`, lets the person continue with a one-time read at a bank that
-	// cannot keep access open, after confirming the reduced access on its own
-	// screen. The quote shows what that costs. Only with `access: ongoing`: with
-	// one-time access it answers `400 invalid_request` with `field:
-	// allow_one_time_fallback`.
+	// Lets the person choose a one-time read at a bank that cannot keep access
+	// open, after confirming the reduced access on its own screen: a bank the
+	// picker would otherwise show disabled in an enabled country, or a preselected
+	// bank that passed the creation-time checks but refuses ongoing access during
+	// sign-in. With no preselected bank it also lets a link through in an enabled
+	// country where no bank is ready to keep access open for the requested segment.
+	// It does not help in a country that is not enabled for ongoing access, or with
+	// a preselected bank that cannot keep access open for the requested segment:
+	// those still answer `400 ongoing_access_not_available`. The quote shows what
+	// that costs. Only with `access: ongoing`: with one-time access, `true` answers
+	// `400 invalid_request` with `field: allow_one_time_fallback`, and `false` (the
+	// default) is accepted.
 	AllowOneTimeFallback Opt[bool] `json:"allow_one_time_fallback"`
 
 	// When the bank or the person grants less data than the link required (a data
@@ -1269,9 +1331,36 @@ const (
 // the read completes the connection ends itself and reads `status: revoked`
 // with `status_reason: collection_complete`, and its data stays readable until
 // `consent.retain_until`. `ongoing` keeps access open until the consent ends or
-// someone stops it. With `institution_id` set, a bank that cannot keep access
-// open answers `400 ongoing_access_not_available` before any screen. Without
-// it, the bank picker lists only banks that can.
+// someone stops it. With a preselected bank that cannot keep access open for
+// the requested segment, you get `400 ongoing_access_not_available` with
+// `field: institution_id`. Choose a bank that supports that segment, or request
+// `access: one_time` without `consent_days` and with `allow_one_time_fallback`
+// omitted or `false`. Both are ongoing-only: a `consent_days` value or
+// `allow_one_time_fallback: true` with `one_time` answers another `400`.
+// Without a preselected bank, a live link returns the same code with `field:
+// access` if ongoing access is closed in the requested country, or in every
+// country when you omit `country`. Choose an enabled country, or request
+// `access: one_time` without `consent_days` and with `allow_one_time_fallback`
+// omitted or `false`. A renewal link keeps the access mode of its connection,
+// so you cannot change it to one-time. To extend existing access, send `renew`
+// again once ongoing access is open for that bank. If a one-time read is
+// acceptable instead, create a `connect` link without `connection_id`: it is a
+// separate read and leaves the original expiry unchanged. In an enabled
+// country, the picker lists banks that support ongoing access for the requested
+// segment, and a bank that offers only a one-time read can appear disabled. If
+// none qualify, the live request also fails with `field: access`.
+// `allow_one_time_fallback: true` lets the person choose a one-time-only bank
+// after confirming the reduced access on its own screen. It also helps when a
+// preselected bank passed the creation-time checks but refuses ongoing access
+// during sign-in. With no preselected bank, it also lets a link through in an
+// enabled country where no bank is ready to keep access open for the requested
+// segment: the same request answers `400` with `field: access` without the flag
+// and `201` with it, because the picker then lists every bank and the person
+// chooses a one-time read. It does not help when the country is not enabled for
+// ongoing access or when a preselected bank cannot keep access open for the
+// requested segment: those still answer `400`. If the country is unserved or
+// offers no banks, you get `400 country_not_available` with `field: country`.
+// Choose a country with coverage.
 //
 // BankLinkCreateRequestAccess is a string with known values below. The set is
 // open: other values may appear and never cause an error.
@@ -1522,6 +1611,26 @@ const (
 	BankLinkCreateRequestSandboxSwitchesBlockedPopup      BankLinkCreateRequestSandboxSwitches = "blocked_popup"
 	BankLinkCreateRequestSandboxSwitchesBankAppReturn     BankLinkCreateRequestSandboxSwitches = "bank_app_return"
 )
+
+// BankManageLink: A short-lived link to the person's own access page.
+type BankManageLink struct {
+	// On your server, verify that the connection belongs to the signed-in user
+	// before you request a manage link. The URL skips identity proof, works once
+	// and must never be emailed or logged.
+	URL string `json:"url"`
+
+	// When the link stops working: 15 minutes after creation.
+	ExpiresAt time.Time `json:"expires_at"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes BankManageLink leniently.
+func (r *BankManageLink) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
 
 // BankConnectionDeletion: The record of a deletion. The connection's bank data
 // is deleted and its data operations answer `409 connection_not_active`;
@@ -1967,7 +2076,14 @@ type BankConnection struct {
 	Ownership BankConnectionOwnership        `json:"ownership"`
 	EndUser   BankConnectionEndUser          `json:"end_user"`
 
-	// The person's own access page. `null` until the access page is available.
+	// Persistent access URL for emails or receipts when present. One-time
+	// connections and seeded demo connections return null. Use the value the API
+	// returns. The person proves their identity by bank sign-in or email code
+	// before viewing or stopping access. Only live connections send proof emails,
+	// and only a live ongoing connection with an email address on record gets a
+	// consent receipt. Sandbox sends neither and uses the test code. You can
+	// separately mint a single-use manage link for the signed-in connection owner,
+	// including for a one-time read.
 	ManageURL string                `json:"manage_url"`
 	Billing   BankConnectionBilling `json:"billing"`
 
@@ -2164,7 +2280,9 @@ type BankConnectionConsent struct {
 	RetainUntil time.Time `json:"retain_until"`
 	EndedAt     time.Time `json:"ended_at"`
 
-	// Who ended access, set from evidence. `system` when Didit ended it: a one-time
+	// Who ended access, set from evidence. `end_user` when the person stopped
+	// sharing on their access page. A bank-side revocation can report `end_user` or
+	// `bank`, depending on the evidence. `system` when Didit ended it: a one-time
 	// connection once its read is complete (`status_reason: collection_complete`),
 	// or a connection whose coming month was not paid by the deadline
 	// (`status_reason: unpaid`). `unknown` when neither the bank nor the sync says.
@@ -2233,8 +2351,10 @@ const (
 	BankConnectionConsentRenewalActionBankAuth  BankConnectionConsentRenewalAction = "bank_auth"
 )
 
-// BankConnectionConsentEndedBy: Who ended access, set from evidence. `system`
-// when Didit ended it: a one-time connection once its read is complete
+// BankConnectionConsentEndedBy: Who ended access, set from evidence. `end_user`
+// when the person stopped sharing on their access page. A bank-side revocation
+// can report `end_user` or `bank`, depending on the evidence. `system` when
+// Didit ended it: a one-time connection once its read is complete
 // (`status_reason: collection_complete`), or a connection whose coming month
 // was not paid by the deadline (`status_reason: unpaid`). `unknown` when
 // neither the bank nor the sync says.
