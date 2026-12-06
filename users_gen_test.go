@@ -11,7 +11,7 @@ import (
 )
 
 func TestUsersBatchDelete(t *testing.T) {
-	client, mock := newMockClient(t, 200, "application/json", `{"deleted":2}`)
+	client, mock := newMockClient(t, 200, "application/json", `{"deleted":2,"deleted_verifications":3,"deleted_transactions":5,"retained_face_templates":[]}`)
 	var params didit.UsersBatchDeleteParams
 	mustUnmarshal(t, `{"vendor_data_list":["user-123","user-456"]}`, &params)
 	res, err := client.Users.BatchDelete(context.Background(), params)
@@ -22,7 +22,7 @@ func TestUsersBatchDelete(t *testing.T) {
 	req.expect(t, "POST", "/v3/users/delete/")
 	req.expectAPIKey(t)
 	req.expectJSON(t, `{"vendor_data_list":["user-123","user-456"]}`)
-	expectFields(t, res.JSON, []string{"deleted"})
+	expectFields(t, res.JSON, []string{"deleted", "deleted_verifications", "deleted_transactions", "retained_face_templates"})
 }
 
 func TestUsersCreate(t *testing.T) {

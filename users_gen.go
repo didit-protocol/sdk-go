@@ -17,26 +17,33 @@ type UsersService struct {
 
 // BatchDelete: Batch delete users.
 //
-// **Permanently delete** users: the user records are removed permanently. For
-// everyday blocking prefer [Update User
-// Status](#patch-/v3/users/-vendor_data-/update-status/) with `BLOCKED`. Select
-// users with `vendor_data_list`, with `didit_internal_id_list`, or with both at
-// once; or pass `delete_all: true`. This endpoint never narrows `delete_all`
-// with filters. The Console's People filters are refused with a `400` (see the
-// `400` response), so a narrowed intent does not turn into a full wipe. Two
-// exceptions: `filter_has_approved_sessions` and `filter_has_declined_sessions`
-// are not refused and not applied, so with `delete_all: true` they still delete
-// every user; do not send them.
+// **Permanently delete** users (people) and their associated records. Deletion
+// is irreversible. Each user is deleted with their verification sessions (with
+// every image, video, document and face in them), the transactions only they
+// took part in, the cases only about them, the list entries about them
+// (blocklists included), their wallet addresses, events, notes, tags, documents
+// and files. A transaction shared with another person or company stays, with
+// this user erased from it. To delete a verification and keep the user, use
+// [Delete Session](/sessions-api/delete-session). For everyday blocking prefer
+// [Update User Status](#patch-/v3/users/-vendor_data-/update-status/) with
+// `BLOCKED`. Select users with `vendor_data_list`, with
+// `didit_internal_id_list`, or with both at once; or pass `delete_all: true`.
+// This endpoint never narrows `delete_all` with filters. The Console's People
+// filters are refused with a `400` (see the `400` response), so a narrowed
+// intent does not turn into a full wipe. Two exceptions:
+// `filter_has_approved_sessions` and `filter_has_declined_sessions` are not
+// refused and not applied, so with `delete_all: true` they still delete every
+// user; do not send them.
 //
-// **Biometric templates:** unless you set `retain_face_embeddings` to `true`,
-// every image-free biometric template retained for these users after session
-// deletion (see `/v3/biometric-templates/`) is purged before the user is
-// deleted, so the person stops matching in duplicate detection and Face Search.
-// With `retain_face_embeddings: true` and `face_retention_days`, you choose to
-// keep one image-free biometric template per person for that many days, and
-// nothing else about the person is kept. If a template cannot be purged because
-// a biometric store is unavailable, the call returns `503`, no user in the
-// request is deleted, and repeating the request finishes the job.
+// **Biometric templates:** By default, Didit purges the user's image-free
+// biometric templates before deleting the user, so deleting a user deletes
+// everything about them. Only if this request sets `retain_face_embeddings:
+// true` with `face_retention_days` (1 to 3650) is the person's face template
+// (image-free biometric data, no photo) kept, for that many days and then
+// deleted; each one is listed in `retained_face_templates` with its
+// `expires_at`. Everything else about the person is deleted either way. If a
+// template cannot be purged because a biometric store is unavailable, the call
+// returns `503` and repeating the same request finishes the job.
 //
 // **Filed regulatory reports:** if the selected data is in a finalized
 // regulatory report, the whole request is refused with `409` and nothing is
@@ -380,15 +387,15 @@ type UsersBatchDeleteParams struct {
 	// If `true`, deletes every user in the application.
 	DeleteAll Opt[bool] `json:"delete_all"`
 
-	// Your explicit choice to keep one image-free biometric template of each
-	// deleted person for duplicate detection, for `face_retention_days`. Everything
-	// else about the person is deleted. Omit it, or send `false`, to delete the
-	// templates with the users. When `true`, `face_retention_days` is required.
+	// Default `false`: deleting a user also deletes their face templates. Set
+	// `true` to keep the person's image-free face template (no photo) for
+	// `face_retention_days` days, then delete it. Everything else about the person
+	// is deleted. Requires `face_retention_days`.
 	RetainFaceEmbeddings Opt[bool] `json:"retain_face_embeddings"`
 
-	// Number of days the image-free biometric template is kept when
-	// `retain_face_embeddings` is `true`. Required with it, and rejected without it
-	// with a `400` on `face_retention_days`.
+	// How many days (1 to 3650) a kept face template is held before it is deleted.
+	// Required with `retain_face_embeddings: true`, rejected without it with a
+	// `400` on `face_retention_days`.
 	FaceRetentionDays Opt[int64] `json:"face_retention_days"`
 }
 
@@ -399,9 +406,20 @@ func (r UsersBatchDeleteParams) MarshalJSON() ([]byte, error) {
 
 // UsersBatchDeleteResponse is a response object.
 type UsersBatchDeleteResponse struct {
-	// Number of users deleted (excludes vendor_data values that didn't match
-	// anything).
+	// Number of users deleted (excludes values that didn't match anything).
 	Deleted int64 `json:"deleted"`
+
+	// Verification sessions deleted with the users.
+	DeletedVerifications int64 `json:"deleted_verifications"`
+
+	// Transactions deleted with the users: those no other person or company took
+	// part in.
+	DeletedTransactions int64 `json:"deleted_transactions"`
+
+	// Face templates kept because the request set `retain_face_embeddings: true`,
+	// image-free and with no photo, each with the time it is deleted. An empty
+	// array for a default deletion request.
+	RetainedFaceTemplates []UsersBatchDeleteResponseRetainedFaceTemplates `json:"retained_face_templates"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
@@ -410,6 +428,24 @@ type UsersBatchDeleteResponse struct {
 
 // UnmarshalJSON decodes UsersBatchDeleteResponse leniently.
 func (r *UsersBatchDeleteResponse) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// UsersBatchDeleteResponseRetainedFaceTemplates is a response object.
+type UsersBatchDeleteResponseRetainedFaceTemplates struct {
+	// Biometric template UUID.
+	UUID string `json:"uuid"`
+
+	// Template expiry timestamp.
+	ExpiresAt time.Time `json:"expires_at"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes UsersBatchDeleteResponseRetainedFaceTemplates leniently.
+func (r *UsersBatchDeleteResponseRetainedFaceTemplates) UnmarshalJSON(data []byte) error {
 	return unmarshalResponse(data, r, &r.JSON)
 }
 
