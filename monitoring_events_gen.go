@@ -1313,7 +1313,18 @@ type MonitoringEventDetail struct {
 	// read and is left out of the stored context. On those events a `bot_score` the
 	// device posted in its own `device_context` does not set the score and is
 	// returned as `metadata.client_bot_score`, an integer, present only when the
-	// device posted one.
+	// device posted one. For an event Didit Authentication recorded for a sign-in
+	// step, `bot_score` is an integer from 0 to 100: what Didit makes of the device
+	// evidence a Didit SDK sent with the step (`X-Didit-Signals`), or the score the
+	// client reported about itself (`X-Didit-FP-Bot-Score`, a client score from 0
+	// to 1 there, so `0.8` is `80`), whichever is higher. It is absent when the
+	// client sent neither evidence Didit can read nor a score Didit can read:
+	// absent means unknown, not 0. Otherwise it is the highest score of the inputs
+	// that could be read, and `0` only when at least one input could be read and
+	// none of them shows anything: clean evidence alone is `0`, but clean evidence
+	// with a client score of `0.8` is `80`. It does not include what the sign-in's
+	// bot policy reads from the request itself, such as its user agent or missing
+	// evidence.
 	DeviceContext map[string]any `json:"device_context"`
 
 	// Field path to provenance: `customer` (sent by your backend), `sdk` (sent
