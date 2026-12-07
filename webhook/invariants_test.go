@@ -2,8 +2,11 @@ package webhook_test
 
 import (
 	"encoding/hex"
+	didit "github.com/didit-protocol/sdk-go"
 	"net/http"
 	"testing"
+	"testing/quick"
+	"time"
 
 	"github.com/didit-protocol/sdk-go/webhook"
 )
@@ -60,4 +63,27 @@ func TestRawSignatureSingleBitChanges(t *testing.T) {
 	mutate([]byte(testSecret), func(v []byte) { reject(body, string(v)) })
 	sig, _ := hex.DecodeString(h.Get("X-Signature"))
 	mutate(sig, func(v []byte) { h.Set("X-Signature", hex.EncodeToString(v)); reject(body, testSecret) })
+}
+
+func TestReplayWindowEdges(t *testing.T) {
+	check := func(timestamp int32, seconds uint16) bool {
+		body, h := signedBody(t, with(sessionPayload(), "timestamp", timestamp), testSecret)
+		window := time.Duration(seconds) * time.Second
+		for _, sign := range []time.Duration{-1, 1} {
+			for _, outside := range []time.Duration{0, time.Nanosecond, time.Second} {
+				now := time.Unix(int64(timestamp), 0).Add(sign * (window + outside))
+				_, err := webhook.Verify(body, h, testSecret, webhook.WithClock(func() time.Time { return now }), webhook.WithTolerance(window))
+				if outside == 0 && err != nil {
+					return false
+				}
+				if outside > 0 {
+					wantReason(t, err, didit.WebhookReasonTimestampOutOfTolerance)
+				}
+			}
+		}
+		return true
+	}
+	if err := quick.Check(check, nil); err != nil {
+		t.Fatal(err)
+	}
 }
