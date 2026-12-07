@@ -2,12 +2,12 @@ package webhook_test
 
 import (
 	"encoding/hex"
-	didit "github.com/didit-protocol/sdk-go"
 	"net/http"
 	"testing"
 	"testing/quick"
 	"time"
 
+	didit "github.com/didit-protocol/sdk-go"
 	"github.com/didit-protocol/sdk-go/webhook"
 )
 

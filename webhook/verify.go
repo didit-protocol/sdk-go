@@ -175,7 +175,7 @@ func checkTimestamp(body map[string]any, header http.Header, cfg *config) (strin
 	if !ok {
 		return "", verificationError(didit.WebhookReasonMissingTimestamp, "body has no integer timestamp")
 	}
-	if h := headerValue(header, headerTimestamp); h != "" {
+	if h, present := lookupHeader(header, headerTimestamp); present {
 		if hts, ok := decimalText(h); !ok || hts != ts {
 			return "", verificationError(didit.WebhookReasonTimestampMismatch, "X-Timestamp differs from the body's timestamp")
 		}
@@ -289,15 +289,20 @@ func decimalText(s string) (string, bool) {
 // finds keys that are not in canonical form, as in an http.Header built
 // from a map literal.
 func headerValue(h http.Header, name string) string {
-	if v := h.Get(name); v != "" {
-		return strings.TrimSpace(v)
+	v, _ := lookupHeader(h, name)
+	return v
+}
+
+func lookupHeader(h http.Header, name string) (string, bool) {
+	if vs := h.Values(name); len(vs) > 0 {
+		return strings.TrimSpace(vs[0]), true
 	}
 	for k, vs := range h {
-		if len(vs) > 0 && vs[0] != "" && strings.EqualFold(k, name) {
-			return strings.TrimSpace(vs[0])
+		if len(vs) > 0 && strings.EqualFold(k, name) {
+			return strings.TrimSpace(vs[0]), true
 		}
 	}
-	return ""
+	return "", false
 }
 
 type signatureHeaders struct {
