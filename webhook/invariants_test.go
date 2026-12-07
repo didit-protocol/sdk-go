@@ -87,3 +87,14 @@ func TestReplayWindowEdges(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPresentBlankTimestamp(t *testing.T) {
+	body, h := signedBody(t, sessionPayload(), testSecret)
+	h.Del("X-Timestamp")
+	mustVerify(t, body, h, testSecret, testNow)
+	for _, value := range []string{"", " \t "} {
+		h["x-timestamp"] = []string{value}
+		_, err := webhook.Verify(body, h, testSecret, testNow)
+		wantReason(t, err, didit.WebhookReasonTimestampMismatch)
+	}
+}
