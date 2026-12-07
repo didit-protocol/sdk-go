@@ -21,7 +21,7 @@ env:
 
 jobs:
   lint:
-    name: Lint (gofmt, go vet, staticcheck, golangci-lint)
+    name: Lint (gofmt, go vet, golangci-lint)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -49,8 +49,6 @@ jobs:
           if grep -q '^require' go.mod; then echo "go.mod must not require anything"; exit 1; fi
       - name: go vet
         run: go vet ./...
-      - name: staticcheck
-        run: go run "honnef.co/go/tools/cmd/staticcheck@${STATICCHECK_VERSION}" ./...
       - name: golangci-lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
@@ -59,6 +57,28 @@ jobs:
         run: |
           test "$(readlink CLAUDE.md)" = AGENTS.md
           test "$(wc -c < AGENTS.md)" -le 1500
+
+  analysis:
+    name: Static analysis and protocol fuzzing
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          cache-dependency-path: |
+            go.mod
+            examples/go.sum
+          go-version: ${{ env.GO_STABLE }}
+      - name: staticcheck
+        run: go run "honnef.co/go/tools/cmd/staticcheck@${STATICCHECK_VERSION}" ./...
+      - name: Fuzz protocol boundaries
+        run: |
+          go test ./webhook -run '^$' -fuzz '^FuzzSignedEnvelope$' -fuzztime 10s
+          go test . -run '^$' -fuzz '^FuzzUnknownResponseField$' -fuzztime 10s
+          go test . -run '^$' -fuzz '^FuzzErrorResponse$' -fuzztime 10s
 
   codegen:
     name: Generated code is up to date
@@ -197,7 +217,7 @@ jobs:
   ci-passed:
     name: CI passed
     if: always()
-    needs: [lint, codegen, test, coverage, secret-scan]
+    needs: [lint, analysis, codegen, test, coverage, secret-scan]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
