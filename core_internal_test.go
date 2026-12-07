@@ -2,6 +2,7 @@ package didit
 
 import (
 	"bytes"
+	"math"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -39,16 +40,19 @@ func TestParseRetryAfter(t *testing.T) {
 }
 
 func TestRetryDelayBounds(t *testing.T) {
-	for attempt := 0; attempt < 10; attempt++ {
-		limit := maxRetryDelay
-		if attempt < 5 {
-			limit = min(initialRetryDelay<<attempt, maxRetryDelay)
+	for attempt, seconds := range []float64{0.5, 1, 2, 4, 8, 8, 8} {
+		limit := time.Duration(seconds * float64(time.Second))
+		if got := backoffCeiling(attempt); got != limit {
+			t.Fatalf("attempt %d: ceiling %v, want %v", attempt, got, limit)
 		}
 		for i := 0; i < 200; i++ {
 			if d := retryDelay(attempt, nil); d < 0 || d > limit {
 				t.Fatalf("attempt %d: delay %v outside [0, %v]", attempt, d, limit)
 			}
 		}
+	}
+	if got := backoffCeiling(math.MaxInt); got != 8*time.Second {
+		t.Fatalf("large attempt: ceiling %v", got)
 	}
 	resp := &http.Response{Header: http.Header{"Retry-After": {"3"}}}
 	if d := retryDelay(0, resp); d != 3*time.Second {

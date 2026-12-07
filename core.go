@@ -548,11 +548,14 @@ func retryDelay(attempt int, resp *http.Response) time.Duration {
 			return d
 		}
 	}
-	backoff := maxRetryDelay
-	if attempt < 5 {
-		backoff = min(initialRetryDelay<<attempt, maxRetryDelay)
+	return time.Duration(rand.Int64N(int64(backoffCeiling(attempt)) + 1))
+}
+
+func backoffCeiling(attempt int) time.Duration {
+	if attempt >= 4 {
+		return maxRetryDelay
 	}
-	return time.Duration(rand.Int64N(int64(backoff) + 1))
+	return initialRetryDelay << attempt
 }
 
 // parseRetryAfter reads a Retry-After value in seconds or as an HTTP date.
