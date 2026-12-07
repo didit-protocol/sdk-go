@@ -294,15 +294,19 @@ func headerValue(h http.Header, name string) string {
 }
 
 func lookupHeader(h http.Header, name string) (string, bool) {
-	if vs := h.Values(name); len(vs) > 0 {
-		return strings.TrimSpace(vs[0]), true
+	if v := h.Get(name); v != "" {
+		return strings.TrimSpace(v), true
 	}
+	present := false
 	for k, vs := range h {
 		if len(vs) > 0 && strings.EqualFold(k, name) {
-			return strings.TrimSpace(vs[0]), true
+			present = true
+			if vs[0] != "" {
+				return strings.TrimSpace(vs[0]), true
+			}
 		}
 	}
-	return "", false
+	return "", present
 }
 
 type signatureHeaders struct {
