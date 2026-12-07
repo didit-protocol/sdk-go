@@ -30,6 +30,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
+          cache-dependency-path: |
+            go.mod
+            examples/go.sum
           go-version: ${{ env.GO_STABLE }}
       - name: gofmt
         run: |
@@ -52,8 +55,10 @@ jobs:
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: ${{ env.GOLANGCI_LINT_VERSION }}
-      - name: CLAUDE.md and AGENTS.md are identical
-        run: cmp CLAUDE.md AGENTS.md
+      - name: Canonical agent guide
+        run: |
+          test "$(readlink CLAUDE.md)" = AGENTS.md
+          test "$(wc -c < AGENTS.md)" -le 1500
 
   codegen:
     name: Generated code is up to date
@@ -65,11 +70,12 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
+          cache-dependency-path: |
+            go.mod
+            examples/go.sum
           go-version: ${{ env.GO_STABLE }}
       - name: Regenerate and compare
         run: go run ./codegen -check
-      - name: Generator tests
-        run: go test ./codegen/...
       - name: A sync that removes and renames operations keeps every test green
         # What the spec sync pull request runs after a sync that deprecates
         # methods, on a copy of the checkout. Upstream drops the first GET
@@ -128,6 +134,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
+          cache-dependency-path: |
+            go.mod
+            examples/go.sum
           go-version: ${{ matrix.go }}
       - name: go test -race
         run: go test -race ./...
@@ -147,6 +156,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
+          cache-dependency-path: |
+            go.mod
+            examples/go.sum
           go-version: ${{ env.GO_STABLE }}
       - name: Measure
         run: |
