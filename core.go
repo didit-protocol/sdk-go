@@ -81,7 +81,7 @@ type apiRequest struct {
 var userAgent = fmt.Sprintf("didit-go/%s (Go %s; %s/%s)",
 	version.Version, strings.TrimPrefix(runtime.Version(), "go"), runtime.GOOS, runtime.GOARCH)
 
-var defaultHTTPClient = &http.Client{Transport: http.DefaultTransport}
+var defaultHTTPClient = pinRedirects(&http.Client{Transport: http.DefaultTransport})
 
 func (c *Client) config(opts []option.RequestOption) (*requestconfig.Config, error) {
 	cfg := requestconfig.New()
@@ -548,11 +548,14 @@ func retryDelay(attempt int, resp *http.Response) time.Duration {
 			return d
 		}
 	}
-	backoff := maxRetryDelay
-	if attempt < 5 {
-		backoff = min(initialRetryDelay<<attempt, maxRetryDelay)
+	return time.Duration(rand.Int64N(int64(backoffCeiling(attempt)) + 1))
+}
+
+func backoffCeiling(attempt int) time.Duration {
+	if attempt >= 4 {
+		return maxRetryDelay
 	}
-	return time.Duration(rand.Int64N(int64(backoff) + 1))
+	return initialRetryDelay << attempt
 }
 
 // parseRetryAfter reads a Retry-After value in seconds or as an HTTP date.
@@ -586,8 +589,12 @@ func parseRetryAfter(value string, now time.Time) (time.Duration, bool) {
 // as is and surfaces as an *APIStatusError.
 func pinnedClient(hc *http.Client) *http.Client {
 	if hc == nil {
-		hc = defaultHTTPClient
+		return defaultHTTPClient
 	}
+	return pinRedirects(hc)
+}
+
+func pinRedirects(hc *http.Client) *http.Client {
 	pinned := *hc
 	userCheck := hc.CheckRedirect
 	pinned.CheckRedirect = func(req *http.Request, via []*http.Request) error {

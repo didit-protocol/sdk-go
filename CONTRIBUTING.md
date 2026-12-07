@@ -18,25 +18,9 @@ Thanks for helping. This repository is one of the seven Didit server SDKs. They 
 | `authentication/` | Authentication token verification and issuer calls; `contract_test.go` holds it to `openapi/authentication.json` | hand |
 | `examples/` | Runnable examples (a separate module) | hand |
 
-## Commands
+## Local checks
 
-```sh
-go run ./codegen            # regenerate from openapi/
-go run ./codegen -check     # fail when the generated code is stale (CI)
-go test -race ./...         # unit, generated, contract, webhook vector and Authentication tests
-go vet ./...
-staticcheck ./...           # honnef.co/go/tools/cmd/staticcheck
-golangci-lint run           # v2, configured in .golangci.yml
-gofmt -l .                  # must print nothing
-(cd examples && go vet ./...)
-```
-
-Core coverage must stay at 90% or more:
-
-```sh
-go test -coverpkg=./... -coverprofile=coverage.out ./...
-go run ./internal/tools/corecover -min 90 coverage.out
-```
+Run the generation, test, lint and coverage commands in [AGENTS.md](AGENTS.md). The minimum core coverage is 90%.
 
 Live smoke tests run only with a sandbox key and are never part of default CI:
 
