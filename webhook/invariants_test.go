@@ -9,7 +9,7 @@ import (
 )
 
 func BenchmarkVerify(b *testing.B) {
-	body := []byte(`{"timestamp":1760702400,"webhook_type":"future","value":"sample"}`)
+	body := []byte(`{"timestamp":1760702400,"value":"sample","webhook_type":"future"}`)
 	for _, header := range []string{"X-Signature", "X-Signature-V2"} {
 		h := http.Header{}
 		h.Set(header, hmacHex(testSecret, body))
