@@ -43,8 +43,9 @@ type Metadata struct {
 }
 
 type fieldInfo struct {
-	index int
-	name  string
+	index   int
+	name    string
+	jsonKey []byte
 }
 
 var fieldCache sync.Map // reflect.Type -> []fieldInfo
@@ -67,7 +68,11 @@ func fields(t reflect.Type, tag string) []fieldInfo {
 		if name == "" || name == "-" {
 			continue
 		}
-		out = append(out, fieldInfo{index: i, name: name})
+		info := fieldInfo{index: i, name: name}
+		if tag == "json" {
+			info.jsonKey, _ = Marshal(name) // strings always encode
+		}
+		out = append(out, info)
 	}
 	fieldCache.Store(key, out)
 	return out
@@ -95,6 +100,8 @@ func MarshalObject(v any) ([]byte, error) {
 		rv = rv.Elem()
 	}
 	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
 	buf.WriteByte('{')
 	first := true
 	for _, f := range fields(rv.Type(), "json") {
@@ -102,18 +109,16 @@ func MarshalObject(v any) ([]byte, error) {
 		if o, ok := fv.Interface().(Omittable); ok && o.IsOmitted() {
 			continue
 		}
-		value, err := Marshal(fv.Interface())
-		if err != nil {
-			return nil, err
-		}
 		if !first {
 			buf.WriteByte(',')
 		}
 		first = false
-		name, _ := Marshal(f.name)
-		buf.Write(name)
+		buf.Write(f.jsonKey)
 		buf.WriteByte(':')
-		buf.Write(value)
+		if err := enc.Encode(fv.Interface()); err != nil {
+			return nil, err
+		}
+		buf.Truncate(buf.Len() - 1) // discard the encoder newline
 	}
 	buf.WriteByte('}')
 	return buf.Bytes(), nil
@@ -184,7 +189,19 @@ var timeType = reflect.TypeOf(time.Time{})
 // string, a date-time without a time zone, ...). It reports whether the value
 // could be decoded; on failure v is left at its zero value.
 func decodeValue(raw json.RawMessage, v reflect.Value) bool {
-	if err := json.Unmarshal(raw, v.Addr().Interface()); err == nil {
+	dst := v.Addr().Interface()
+	// RawMessage already passed JSON validation. A plain bool needs no decoder.
+	if b, ok := dst.(*bool); ok {
+		switch string(raw) {
+		case "true":
+			*b = true
+			return true
+		case "false":
+			*b = false
+			return true
+		}
+	}
+	if err := json.Unmarshal(raw, dst); err == nil {
 		return true
 	}
 	v.Set(reflect.Zero(v.Type()))

@@ -327,16 +327,17 @@ func checkSignatures(cfg *config, header http.Header, raw []byte, c *canonicalBo
 			"no X-Signature, X-Signature-V2 or X-Signature-Simple header")
 	}
 
-	var rawSigs [][]byte
+	var storage [2][sha256.Size]byte
+	var rawSigs [][sha256.Size]byte
 	if raw != nil {
-		rawSigs = decodeSignatures(h.raw, h.rawPrev)
+		rawSigs = decodeSignatures(storage[:0], h.raw, h.rawPrev)
 	}
 	for _, secret := range cfg.secrets {
 		if matches([]byte(secret), raw, rawSigs) {
 			return true, nil
 		}
 	}
-	if v2Sigs := decodeSignatures(h.v2, h.v2Prev); len(v2Sigs) > 0 {
+	if v2Sigs := decodeSignatures(storage[:0], h.v2, h.v2Prev); len(v2Sigs) > 0 {
 		if canonical := c.bytes(); canonical != nil {
 			for _, secret := range cfg.secrets {
 				if matches([]byte(secret), canonical, v2Sigs) {
@@ -347,7 +348,7 @@ func checkSignatures(cfg *config, header http.Header, raw []byte, c *canonicalBo
 	}
 
 	if cfg.allowSimple {
-		if simpleSigs := decodeSignatures(h.simple, h.simplePrev); len(simpleSigs) > 0 {
+		if simpleSigs := decodeSignatures(storage[:0], h.simple, h.simplePrev); len(simpleSigs) > 0 {
 			if msg, ok := simpleMessage(c.body, ts); ok {
 				for _, secret := range cfg.secrets {
 					if matches([]byte(secret), msg, simpleSigs) {
@@ -370,16 +371,14 @@ func checkSignatures(cfg *config, header http.Header, raw []byte, c *canonicalBo
 
 // decodeSignatures decodes the well-formed (64 lowercase hex characters)
 // values among vs and ignores the others, which can never match.
-func decodeSignatures(vs ...string) [][]byte {
-	var out [][]byte
+func decodeSignatures(out [][sha256.Size]byte, vs ...string) [][sha256.Size]byte {
 	for _, v := range vs {
 		if !isLowerHex64(v) {
 			continue
 		}
-		b, err := hex.DecodeString(v)
-		if err == nil {
-			out = append(out, b)
-		}
+		var digest [sha256.Size]byte
+		_, _ = hex.Decode(digest[:], []byte(v)) // validated by isLowerHex64
+		out = append(out, digest)
 	}
 	return out
 }
@@ -399,7 +398,7 @@ func isLowerHex64(s string) bool {
 
 // matches reports whether HMAC-SHA256(key, msg) equals one of sigs, comparing
 // in constant time.
-func matches(key, msg []byte, sigs [][]byte) bool {
+func matches(key, msg []byte, sigs [][sha256.Size]byte) bool {
 	if len(sigs) == 0 {
 		return false
 	}
@@ -407,8 +406,8 @@ func matches(key, msg []byte, sigs [][]byte) bool {
 	mac.Write(msg)
 	sum := mac.Sum(nil)
 	ok := false
-	for _, sig := range sigs {
-		if hmac.Equal(sum, sig) {
+	for i := range sigs {
+		if hmac.Equal(sum, sigs[i][:]) {
 			ok = true
 		}
 	}
