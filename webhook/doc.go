@@ -54,4 +54,12 @@
 // leniently: an unexpected value never fails a delivery whose signature
 // matched, it leaves the field at its zero value, and Raw always returns the
 // verified body for fields the types do not model.
+//
+// # Alert webhooks
+//
+// Team alerts sent to an Alert webhook destination are signed differently
+// from verification webhooks: X-Signature-V2 is the HMAC-SHA256 of
+// X-Timestamp, a period and the raw body, keyed with the full "whsec_"
+// secret. VerifyAlert checks them and returns one Alert type per alert type,
+// and an *UnknownAlert for types this version does not know.
 package webhook

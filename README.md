@@ -259,6 +259,26 @@ To match a `bank.link.*` event to a connection, use `RenewsConnectionID` when it
 
 Failures are `*didit.WebhookVerificationError` with `Reason` one of `missing_signature`, `invalid_signature`, `timestamp_mismatch`, `timestamp_out_of_tolerance`, `missing_timestamp` and `invalid_payload`.
 
+### Alert webhooks
+
+Team alerts sent to an Alert webhook destination (Organization settings > Team notifications) are signed differently, so they have their own verifier, `webhook.VerifyAlert`. `X-Signature-V2` is the hex HMAC-SHA256 of `X-Timestamp`, a period and the raw body, keyed with the full secret including its `whsec_` prefix. `VerifyAlert` checks the timestamp (5 minutes, `webhook.WithTolerance`) and the signature in constant time before it parses the body, and returns the same errors as `Verify`. Both headers are checked exactly as passed in: a padded or malformed value is rejected, never trimmed. In a `net/http` handler the server has already stripped surrounding whitespace from header values before `r.Header` exists, so `VerifyAlert` cannot reject padding the parser removed. A malformed signature is rejected before the body is hashed or parsed, but the body is already read by then: cap it before reading, for example with `http.MaxBytesReader` (the `VerifyAlert` example allows 1 MiB).
+
+```go
+alert, err := webhook.VerifyAlert(body, r.Header, os.Getenv("DIDIT_ALERT_SECRET"))
+if err != nil {
+	http.Error(w, "invalid alert", http.StatusBadRequest) // 400: a 401 marks the destination for reconnection
+	return
+}
+switch a := alert.(type) {
+case *webhook.VerificationInReviewAlert:    // alert.verification.in_review: a.Data.Label, a.Data.Value, a.URL
+case *webhook.BillingAutorefillFailedAlert: // alert.billing.autorefill_failed: a.Data.Paused
+case *webhook.ServiceDegradedAlert:         // alert.service.degraded: a.Data.ServiceName, a.Data.Status, a.Data.IncidentID
+case *webhook.UnknownAlert:                 // a type this version does not know: a.Payload
+}
+```
+
+All 12 alert types have a typed alert. Deduplicate on `alert.Envelope().AlertID`, and read data keys the types do not model from `alert.Raw()`. Rotating an alert secret replaces it at once, with no `-Previous` header.
+
 ## Transactions, wallet screening and Travel Rule
 
 ```go
