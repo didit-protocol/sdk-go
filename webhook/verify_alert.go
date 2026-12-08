@@ -26,19 +26,25 @@ import (
 // signature matched:
 //
 //  1. An empty secret returns a *didit.ConfigurationError.
-//  2. X-Timestamp must be present and 1 to 20 decimal digits
-//     (missing_timestamp), and within the tolerance of the current time
-//     (timestamp_out_of_tolerance).
+//  2. X-Timestamp must be present and only decimal digits
+//     (missing_timestamp), and its numeric value, leading zeros ignored,
+//     must be within the tolerance of the current time
+//     (timestamp_out_of_tolerance). The HMAC covers the header as sent.
 //  3. X-Signature-V2 must be present (missing_signature), be 64 lowercase
 //     hex characters and, for one of the secrets, equal the HMAC-SHA256 of
 //     X-Timestamp, a period and the raw body (invalid_signature). It is
 //     compared in constant time.
-//
-// Both headers are checked exactly as received: a value with surrounding
-// spaces is malformed, and a malformed signature is rejected before the
-// body is read.
 //  4. The body must be a UTF-8 JSON object with a string webhook_type
 //     (invalid_payload).
+//
+// Both headers are checked exactly as given in header, without trimming:
+// a value that still has surrounding spaces is malformed. In a net/http
+// handler, the server's HTTP parser has already removed surrounding
+// whitespace before r.Header exists, so VerifyAlert cannot see or reject
+// padding the parser stripped. A malformed signature is rejected before
+// the body is hashed or parsed, but VerifyAlert receives the body already
+// read: cap it yourself before calling (for example with
+// http.MaxBytesReader, as the example does).
 //
 // Every verification failure is a *didit.WebhookVerificationError whose
 // Reason says what failed. Respond to one with 400, not 401: Didit marks a
@@ -97,14 +103,12 @@ func VerifyAlert(payload []byte, header http.Header, secret string, opts ...Opti
 	return newAlert(body, bytes.Clone(payload)), nil
 }
 
-// maxAlertTimestampDigits bounds X-Timestamp to 20 digits, so an oversized
-// value is rejected early. Twenty digits are always out of tolerance.
-const maxAlertTimestampDigits = 20
-
 // isAlertTimestamp reports whether s is unix seconds as Didit writes them in
-// X-Timestamp: 1 to 20 decimal digits, with no sign and no padding.
+// X-Timestamp: decimal digits only, with no sign and no padding. Length is
+// not bounded here: withinTolerance compares the numeric value, and rejects
+// one with more digits than any in-tolerance time without parsing it.
 func isAlertTimestamp(s string) bool {
-	if s == "" || len(s) > maxAlertTimestampDigits {
+	if s == "" {
 		return false
 	}
 	for i := 0; i < len(s); i++ {
