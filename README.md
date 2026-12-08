@@ -167,7 +167,7 @@ case errors.As(err, &apiErr):
 | `*WebhookVerificationError` | webhook verification failed, with a machine-readable `Reason` |
 | `*TokenVerificationError` | an Authentication token failed verification, with a machine-readable `Reason` |
 
-Errors never hold the API key: a key the server echoes reads `[redacted]` in `RawBody` and `Response.Body`, and so does the `X-Api-Key` header of `Response.Request`.
+Errors never hold the API key or account token: credentials the server echoes read `[redacted]` in `Body`, `RawBody` and `Response.Body`, and the `X-Api-Key` and `Authorization` headers of `Response.Request` are masked (`[redacted]` and `Bearer [redacted]`).
 
 ### Retries
 

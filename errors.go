@@ -79,8 +79,9 @@ type APIStatusError struct {
 	// Body is the response body parsed as JSON when possible (map[string]any,
 	// []any, ...), otherwise the body as a string, or nil when empty.
 	Body any
-	// RawBody is the response body as received, with the API key replaced
-	// by "[redacted]" if the server echoed it.
+	// RawBody is the response body as received, with the API key and account
+	// token (or overridden credential headers) replaced by "[redacted]" if
+	// the server echoed them.
 	RawBody []byte
 	Header  http.Header
 	// RequestID is the request id of the response (X-Request-Id, Request-Id,
@@ -90,7 +91,7 @@ type APIStatusError struct {
 	// URL is the request URL without query string or credentials.
 	URL string
 	// Response is the HTTP response. Its body reads RawBody, and its
-	// request's X-Api-Key header is redacted.
+	// request's X-Api-Key and Authorization headers are redacted.
 	Response *http.Response
 }
 
