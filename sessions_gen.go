@@ -3148,6 +3148,13 @@ type SessionsCreateParamsExpectedDetails struct {
 	// `123456789`.
 	IdentificationNumber Opt[string] `json:"identification_number"`
 
+	// Which kind of number `identification_number` is, for countries whose
+	// ID-number lookup accepts more than one (Nigeria: `NIN` or `BVN`). It names
+	// the kind of number only: it is not compared with what the person submits, so
+	// it never raises a mismatch warning. Send `null` or omit it for none. Unknown
+	// values are rejected with `400`.
+	IdentificationNumberType Opt[SessionsCreateParamsExpectedDetailsIdentificationNumberType] `json:"identification_number_type"`
+
 	// Expected IP address for the session, in IPv4 or IPv6 format. If the actual IP
 	// address differs from this value, a warning will be logged. For example,
 	// `192.168.1.100` or `2001:db8::1`.
@@ -3202,6 +3209,24 @@ type SessionsCreateParamsExpectedDetailsGender string
 const (
 	SessionsCreateParamsExpectedDetailsGenderM SessionsCreateParamsExpectedDetailsGender = "M"
 	SessionsCreateParamsExpectedDetailsGenderF SessionsCreateParamsExpectedDetailsGender = "F"
+)
+
+// SessionsCreateParamsExpectedDetailsIdentificationNumberType: Which kind of
+// number `identification_number` is, for countries whose ID-number lookup
+// accepts more than one (Nigeria: `NIN` or `BVN`). It names the kind of number
+// only: it is not compared with what the person submits, so it never raises a
+// mismatch warning. Send `null` or omit it for none. Unknown values are
+// rejected with `400`.
+//
+// SessionsCreateParamsExpectedDetailsIdentificationNumberType is a string with
+// known values below. The set is open: other values may appear and never cause
+// an error.
+type SessionsCreateParamsExpectedDetailsIdentificationNumberType string
+
+// Known values of SessionsCreateParamsExpectedDetailsIdentificationNumberType.
+const (
+	SessionsCreateParamsExpectedDetailsIdentificationNumberTypeNin SessionsCreateParamsExpectedDetailsIdentificationNumberType = "NIN"
+	SessionsCreateParamsExpectedDetailsIdentificationNumberTypeBvn SessionsCreateParamsExpectedDetailsIdentificationNumberType = "BVN"
 )
 
 // SessionsCreateParamsExpectedDetailsExpectedDocumentTypes is a string with
@@ -4900,6 +4925,10 @@ type SessionDecisionExpectedDetails struct {
 	// `123456789`.
 	IdentificationNumber string `json:"identification_number"`
 
+	// Which kind of number `identification_number` is (Nigeria: `NIN` or `BVN`), or
+	// `null` when none was sent.
+	IdentificationNumberType SessionDecisionExpectedDetailsIdentificationNumberType `json:"identification_number_type"`
+
 	// Expected IP address for the session. If the actual IP address differs from
 	// this value, a warning will be logged. For example, `192.168.1.100`.
 	IPAddress string `json:"ip_address"`
@@ -4950,6 +4979,21 @@ type SessionDecisionExpectedDetailsGender string
 const (
 	SessionDecisionExpectedDetailsGenderM SessionDecisionExpectedDetailsGender = "M"
 	SessionDecisionExpectedDetailsGenderF SessionDecisionExpectedDetailsGender = "F"
+)
+
+// SessionDecisionExpectedDetailsIdentificationNumberType: Which kind of number
+// `identification_number` is (Nigeria: `NIN` or `BVN`), or `null` when none was
+// sent.
+//
+// SessionDecisionExpectedDetailsIdentificationNumberType is a string with known
+// values below. The set is open: other values may appear and never cause an
+// error.
+type SessionDecisionExpectedDetailsIdentificationNumberType string
+
+// Known values of SessionDecisionExpectedDetailsIdentificationNumberType.
+const (
+	SessionDecisionExpectedDetailsIdentificationNumberTypeNin SessionDecisionExpectedDetailsIdentificationNumberType = "NIN"
+	SessionDecisionExpectedDetailsIdentificationNumberTypeBvn SessionDecisionExpectedDetailsIdentificationNumberType = "BVN"
 )
 
 // SessionDecisionExpectedDetailsExpectedDocumentTypes is a string with known
