@@ -205,8 +205,7 @@ func TestVerifyAlertKnownSignature(t *testing.T) {
 	}
 }
 
-// TestVerifyAlertSharedVector is the known-answer vector of DESIGN.md 9.5,
-// shared by the seven server SDKs.
+// TestVerifyAlertSharedVector is the known-answer vector shared by the seven server SDKs.
 func TestVerifyAlertSharedVector(t *testing.T) {
 	body := []byte(`{"alert_id":"alt_000000000000000c","webhook_type":"alert.test"}`)
 	h := http.Header{}
@@ -374,7 +373,7 @@ func TestVerifyAlertSecretsAndHeaders(t *testing.T) {
 // TestVerifyAlertParsesAfterSignature checks that the body is parsed only
 // once the signature matched.
 func TestVerifyAlertParsesAfterSignature(t *testing.T) {
-	for _, body := range [][]byte{[]byte(`{"webhook_type":`), []byte(`[1,2]`), []byte("{\"a\":\"\xff\"}"), nil, []byte(`{} {}`)} {
+	for _, body := range [][]byte{[]byte(`{"webhook_type":`), []byte(`[1,2]`), []byte("{\"a\":\"\xff\"}"), nil, []byte(`{} {}`), []byte(`{}`), []byte(`{"webhook_type":123}`), []byte(`{"webhook_type":null}`)} {
 		_, err := webhook.VerifyAlert(body, alertHeaders(body, alertTimestamp, testSecret), testSecret, testNow)
 		wantAlertReason(t, err, didit.WebhookReasonInvalidPayload)
 		_, err = webhook.VerifyAlert(body, alertHeaders(body, alertTimestamp, otherTestSecret), testSecret, testNow)
@@ -456,11 +455,6 @@ func TestVerifyAlertLenientFields(t *testing.T) {
 	body = []byte(`{"data":{"duration_minutes":99999999999999999999},"webhook_type":"alert.service.recovered"}`)
 	if r := verifyAlert(t, body).(*webhook.ServiceRecoveredAlert); r.Data.DurationMinutes != nil {
 		t.Fatalf("got %d", *r.Data.DurationMinutes)
-	}
-
-	// No webhook_type at all is an unknown alert with an empty type.
-	if u, ok := verifyAlert(t, []byte(`{}`)).(*webhook.UnknownAlert); !ok || u.Type() != "" {
-		t.Fatalf("got %#v", u)
 	}
 }
 

@@ -37,7 +37,8 @@ import (
 // Both headers are checked exactly as received: a value with surrounding
 // spaces is malformed, and a malformed signature is rejected before the
 // body is read.
-//  4. The body must be a UTF-8 JSON object (invalid_payload).
+//  4. The body must be a UTF-8 JSON object with a string webhook_type
+//     (invalid_payload).
 //
 // Every verification failure is a *didit.WebhookVerificationError whose
 // Reason says what failed. Respond to one with 400, not 401: Didit marks a
@@ -90,11 +91,14 @@ func VerifyAlert(payload []byte, header http.Header, secret string, opts ...Opti
 	if !ok {
 		return nil, invalidPayload("body is not a JSON object")
 	}
+	if _, ok := body["webhook_type"].(string); !ok {
+		return nil, invalidPayload("body has no string webhook_type")
+	}
 	return newAlert(body, bytes.Clone(payload)), nil
 }
 
-// maxAlertTimestampDigits bounds X-Timestamp as DESIGN.md 9.5 does: 1 to 20
-// digits. Twenty digits are well-formed but always out of tolerance.
+// maxAlertTimestampDigits bounds X-Timestamp to 20 digits, so an oversized
+// value is rejected early. Twenty digits are always out of tolerance.
 const maxAlertTimestampDigits = 20
 
 // isAlertTimestamp reports whether s is unix seconds as Didit writes them in
