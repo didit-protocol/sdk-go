@@ -268,8 +268,8 @@ func TestVerifyAlertRejects(t *testing.T) {
 		{"stale timestamp", body, alertHeaders(body, stale, testSecret), testSecret, didit.WebhookReasonTimestampOutOfTolerance},
 		{"future timestamp", body, alertHeaders(body, future, testSecret), testSecret, didit.WebhookReasonTimestampOutOfTolerance},
 		{"20-digit timestamp", body, alertHeaders(body, strings.Repeat("9", 20), testSecret), testSecret, didit.WebhookReasonTimestampOutOfTolerance},
-		{"21-digit timestamp", body, alertHeaders(body, strings.Repeat("0", 11)+alertTimestamp, testSecret), testSecret, didit.WebhookReasonMissingTimestamp},
-		{"huge timestamp", body, alertHeaders(body, strings.Repeat("9", 40), testSecret), testSecret, didit.WebhookReasonMissingTimestamp},
+		{"huge timestamp", body, alertHeaders(body, strings.Repeat("9", 40), testSecret), testSecret, didit.WebhookReasonTimestampOutOfTolerance},
+		{"huge zero-padded stale timestamp", body, alertHeaders(body, strings.Repeat("0", 30)+stale, testSecret), testSecret, didit.WebhookReasonTimestampOutOfTolerance},
 		{"padded timestamp", body, withHeader("X-Timestamp", " "+alertTimestamp+" "), testSecret, didit.WebhookReasonMissingTimestamp},
 		{"timestamp with newline", body, withHeader("X-Timestamp", alertTimestamp+"\n"), testSecret, didit.WebhookReasonMissingTimestamp},
 		{"padded signature", body, withHeader("X-Signature-V2", " "+sig+" "), testSecret, didit.WebhookReasonInvalidSignature},
@@ -310,9 +310,12 @@ func TestVerifyAlertTolerance(t *testing.T) {
 	_, err = webhook.VerifyAlert(body, h, testSecret, clockAt(testTimestamp+61), webhook.WithTolerance(time.Minute))
 	wantAlertReason(t, err, didit.WebhookReasonTimestampOutOfTolerance)
 	// Leading zeros are part of the signed text, and the same instant.
-	padded := "00" + alertTimestamp
-	if _, err := webhook.VerifyAlert(body, alertHeaders(body, padded, testSecret), testSecret, testNow); err != nil {
-		t.Fatal(err)
+	// The tolerance applies to the value, so a current time padded past 20
+	// characters still passes.
+	for _, padded := range []string{"00" + alertTimestamp, strings.Repeat("0", 30) + alertTimestamp} {
+		if _, err := webhook.VerifyAlert(body, alertHeaders(body, padded, testSecret), testSecret, testNow); err != nil {
+			t.Fatalf("%s: %v", padded, err)
+		}
 	}
 }
 
