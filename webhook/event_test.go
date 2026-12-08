@@ -418,6 +418,7 @@ func TestEventInterfaceOnEveryType(t *testing.T) {
 		&webhook.BusinessStatusUpdatedEvent{}, &webhook.BusinessDataUpdatedEvent{},
 		&webhook.ActivityCreatedEvent{}, &webhook.TransactionCreatedEvent{},
 		&webhook.TransactionStatusUpdatedEvent{}, &webhook.TravelRuleStatusUpdatedEvent{},
+		&webhook.WalletAlertTriggeredEvent{},
 		&webhook.WorkflowComplianceChangedEvent{}, &webhook.KYBRegistrySearchResolvedEvent{},
 		&webhook.BankLinkCompletedEvent{}, &webhook.BankLinkCancelledEvent{},
 		&webhook.BankLinkExpiredEvent{}, &webhook.BankLinkFailedEvent{},
