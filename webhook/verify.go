@@ -75,11 +75,11 @@ func Verify(payload []byte, header http.Header, secret string, opts ...Option) (
 	if err != nil {
 		return nil, err
 	}
-	ts, err := checkTimestamp(body, header, cfg)
+	ts, err := checkTimestamp(body, header, &cfg)
 	if err != nil {
 		return nil, err
 	}
-	authenticated, err := checkSignatures(cfg, header, payload, c, ts)
+	authenticated, err := checkSignatures(&cfg, header, payload, &c, ts)
 	if err != nil {
 		return nil, err
 	}
@@ -114,11 +114,11 @@ func VerifyParsed(payload any, header http.Header, secret string, opts ...Option
 	if err != nil {
 		return nil, err
 	}
-	ts, err := checkTimestamp(body, header, cfg)
+	ts, err := checkTimestamp(body, header, &cfg)
 	if err != nil {
 		return nil, err
 	}
-	authenticated, err := checkSignatures(cfg, header, nil, c, ts)
+	authenticated, err := checkSignatures(&cfg, header, nil, &c, ts)
 	if err != nil {
 		return nil, err
 	}
@@ -145,12 +145,12 @@ type canonicalBody struct {
 
 // newCanonicalBody checks that body can be made canonical (invalid_payload
 // otherwise), without building it.
-func newCanonicalBody(body map[string]any) (*canonicalBody, error) {
+func newCanonicalBody(body map[string]any) (canonicalBody, error) {
 	n, err := measureJSON(body)
 	if err != nil {
-		return nil, invalidPayload(err.Error())
+		return canonicalBody{}, invalidPayload(err.Error())
 	}
-	return &canonicalBody{body: body, limit: n + maxCanonicalGrowth}, nil
+	return canonicalBody{body: body, limit: n + maxCanonicalGrowth}, nil
 }
 
 // bytes returns the canonical JSON, or nil when it is longer than the limit.
@@ -199,6 +199,29 @@ func withinTolerance(ts string, now time.Time, tolerance time.Duration) bool {
 	if len(strings.TrimPrefix(ts, "-")) > maxTimestampDigits {
 		return false
 	}
+	tsSec, err := strconv.ParseInt(ts, 10, 64)
+	if err != nil {
+		return withinToleranceBig(ts, now, tolerance)
+	}
+	nowSec := now.Unix()
+	nowNS := uint64(now.Nanosecond()) // 0 <= nowNS < 1e9
+	tolSec := uint64(tolerance / time.Second)
+	tolNS := uint64(tolerance % time.Second) // 0 <= tolNS < 1e9
+	if nowSec >= tsSec {
+		uSec := uint64(nowSec) - uint64(tsSec)
+		return uSec < tolSec || (uSec == tolSec && nowNS <= tolNS)
+	}
+	// tsSec > nowSec: exact distance is (tsSec-nowSec)*1e9 - nowNS.
+	uSec := uint64(tsSec) - uint64(nowSec)
+	if nowNS == 0 {
+		return uSec <= tolSec
+	}
+	uSec--
+	remNS := uint64(time.Second) - nowNS
+	return uSec < tolSec || (uSec == tolSec && remNS <= tolNS)
+}
+
+func withinToleranceBig(ts string, now time.Time, tolerance time.Duration) bool {
 	t, _ := new(big.Int).SetString(ts, 10)
 	diff := new(big.Int).Mul(big.NewInt(now.Unix()), big.NewInt(int64(time.Second)))
 	diff.Add(diff, big.NewInt(int64(now.Nanosecond())))
