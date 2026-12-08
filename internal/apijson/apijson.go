@@ -8,7 +8,9 @@ package apijson
 
 import (
 	"bytes"
+	"encoding"
 	"encoding/json"
+	"math"
 	"reflect"
 	"strconv"
 	"strings"
