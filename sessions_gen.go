@@ -10182,7 +10182,14 @@ type SessionDecisionIPAnalyses struct {
 	// Accuracy radius, in metres, of the coordinates the device reported.
 	CoordsAccuracy float64 `json:"coords_accuracy"`
 
-	// Raw device signals collected for the step.
+	// The device object the session's client sent for the step. Its keys depend on
+	// the client. A device fingerprint inside it (`fingerprint_v2` or
+	// `fingerprintV2`, or an object that is itself a fingerprint) is returned
+	// without its `evidence` member, which Didit reads to decide whether a tool is
+	// driving the device. A fingerprint that is not a JSON object, or the JSON text
+	// of one, cannot be read and is left out. The object is not a complete copy of
+	// the request: the attestation token a native SDK sends inside `integrity` is
+	// not part of it.
 	RawDeviceData map[string]any `json:"raw_device_data"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
@@ -14659,7 +14666,10 @@ type SessionEvent struct {
 	// User agent of the device. `null` for server-recorded events.
 	UserAgent string `json:"user_agent"`
 
-	// Device details the SDK or browser reported.
+	// Device details the SDK or browser reported. A device fingerprint inside it
+	// (`fingerprint_v2` or `fingerprintV2`, or an object that is itself a
+	// fingerprint) is returned without its `evidence` member, as in a decision's
+	// `raw_device_data`.
 	DeviceInfo map[string]any `json:"device_info"`
 
 	// Short-lived presigned link to a file attached to the event (for example a
