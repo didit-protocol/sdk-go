@@ -205,6 +205,25 @@ func TestVerifyAlertKnownSignature(t *testing.T) {
 	}
 }
 
+// TestVerifyAlertSharedVector is the known-answer vector of DESIGN.md 9.5,
+// shared by the seven server SDKs.
+func TestVerifyAlertSharedVector(t *testing.T) {
+	body := []byte(`{"alert_id":"alt_000000000000000c","webhook_type":"alert.test"}`)
+	h := http.Header{}
+	h.Set("X-Timestamp", "1795594511")
+	h.Set("X-Signature-V2", "eabd9c5f20bfde457bbdc509e0785a42e3719c6940d78b2d77fb9e248344a338")
+	at := webhook.WithClock(func() time.Time { return time.Unix(1795594511, 0) })
+	a, err := webhook.VerifyAlert(body, h, "whsec_test_alert_0123456789abcdef", at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := a.(*webhook.TestAlert); !ok || a.Envelope().AlertID != "alt_000000000000000c" {
+		t.Fatalf("got %T %+v", a, a.Envelope())
+	}
+	_, err = webhook.VerifyAlert(body, h, "test_alert_0123456789abcdef", at)
+	wantAlertReason(t, err, didit.WebhookReasonInvalidSignature)
+}
+
 func TestVerifyAlertRejects(t *testing.T) {
 	body := alertExamples(t)[webhook.AlertTypeVerificationInReview]
 	good := alertHeaders(body, alertTimestamp, testSecret)
@@ -249,7 +268,13 @@ func TestVerifyAlertRejects(t *testing.T) {
 		}(), testSecret, didit.WebhookReasonMissingSignature},
 		{"stale timestamp", body, alertHeaders(body, stale, testSecret), testSecret, didit.WebhookReasonTimestampOutOfTolerance},
 		{"future timestamp", body, alertHeaders(body, future, testSecret), testSecret, didit.WebhookReasonTimestampOutOfTolerance},
-		{"huge timestamp", body, alertHeaders(body, strings.Repeat("9", 40), testSecret), testSecret, didit.WebhookReasonTimestampOutOfTolerance},
+		{"20-digit timestamp", body, alertHeaders(body, strings.Repeat("9", 20), testSecret), testSecret, didit.WebhookReasonTimestampOutOfTolerance},
+		{"21-digit timestamp", body, alertHeaders(body, strings.Repeat("0", 11)+alertTimestamp, testSecret), testSecret, didit.WebhookReasonMissingTimestamp},
+		{"huge timestamp", body, alertHeaders(body, strings.Repeat("9", 40), testSecret), testSecret, didit.WebhookReasonMissingTimestamp},
+		{"padded timestamp", body, withHeader("X-Timestamp", " "+alertTimestamp+" "), testSecret, didit.WebhookReasonMissingTimestamp},
+		{"timestamp with newline", body, withHeader("X-Timestamp", alertTimestamp+"\n"), testSecret, didit.WebhookReasonMissingTimestamp},
+		{"padded signature", body, withHeader("X-Signature-V2", " "+sig+" "), testSecret, didit.WebhookReasonInvalidSignature},
+		{"blank signature", body, withHeader("X-Signature-V2", " "), testSecret, didit.WebhookReasonInvalidSignature},
 		{"timestamp missing", body, withHeader("X-Timestamp", ""), testSecret, didit.WebhookReasonMissingTimestamp},
 		{"timestamp with fraction", body, alertHeaders(body, alertTimestamp+".5", testSecret), testSecret, didit.WebhookReasonMissingTimestamp},
 		{"negative timestamp", body, alertHeaders(body, "-"+alertTimestamp, testSecret), testSecret, didit.WebhookReasonMissingTimestamp},
@@ -317,14 +342,28 @@ func TestVerifyAlertSecretsAndHeaders(t *testing.T) {
 	if _, err := webhook.VerifyAlert(body, h, testSecret, testNow, webhook.WithSecrets(otherTestSecret)); err != nil {
 		t.Fatalf("second secret: %v", err)
 	}
-	// Header names as a map literal, not in canonical form, and padded values.
+	// Header names as a map literal, not in canonical form.
 	good := alertHeaders(body, alertTimestamp, testSecret)
 	lower := http.Header{
-		"x-timestamp":    {" " + alertTimestamp + " "},
+		"x-timestamp":    {alertTimestamp},
 		"x-signature-v2": {good.Get("X-Signature-V2")},
 	}
 	if _, err := webhook.VerifyAlert(body, lower, testSecret, testNow); err != nil {
 		t.Fatalf("lowercase headers: %v", err)
+	}
+	// Values are used as received, whatever the name's case: padding is
+	// never trimmed away.
+	lower["x-timestamp"] = []string{" " + alertTimestamp + " "}
+	_, err := webhook.VerifyAlert(body, lower, testSecret, testNow)
+	wantAlertReason(t, err, didit.WebhookReasonMissingTimestamp)
+	lower["x-timestamp"] = []string{alertTimestamp}
+	lower["x-signature-v2"] = []string{good.Get("X-Signature-V2") + " "}
+	_, err = webhook.VerifyAlert(body, lower, testSecret, testNow)
+	wantAlertReason(t, err, didit.WebhookReasonInvalidSignature)
+	// Leading zeros are digits: the HMAC covers the header as sent.
+	zeros := "0" + alertTimestamp
+	if _, err := webhook.VerifyAlert(body, alertHeaders(body, zeros, testSecret), testSecret, testNow); err != nil {
+		t.Fatalf("leading zero: %v", err)
 	}
 	// WithAllowSimple changes nothing for alerts.
 	if _, err := webhook.VerifyAlert(body, good, testSecret, testNow, webhook.WithAllowSimple()); err != nil {
