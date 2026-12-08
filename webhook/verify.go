@@ -376,11 +376,11 @@ func (c *config) matchesAny(msg []byte, sigs [][sha256.Size]byte) bool {
 	if len(sigs) == 0 {
 		return false
 	}
-	if matchesSecret(c.primary, msg, sigs) {
+	if matches([]byte(c.primary), msg, sigs) {
 		return true
 	}
 	for _, secret := range c.extra {
-		if matchesSecret(secret, msg, sigs) {
+		if matches([]byte(secret), msg, sigs) {
 			return true
 		}
 	}
@@ -465,15 +465,6 @@ func lowerHexNibble(c byte) (byte, bool) {
 	default:
 		return 0, false
 	}
-}
-
-func matchesSecret(secret string, msg []byte, sigs [][sha256.Size]byte) bool {
-	if len(secret) <= 64 {
-		var keyBuf [64]byte
-		n := copy(keyBuf[:], secret)
-		return matches(keyBuf[:n], msg, sigs)
-	}
-	return matches([]byte(secret), msg, sigs)
 }
 
 // matches reports whether HMAC-SHA256(key, msg) equals one of sigs, comparing
