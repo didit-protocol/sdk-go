@@ -118081,6 +118081,859 @@
   },
   "components": {
     "schemas": {
+      "AlertWebhookType": {
+        "type": "string",
+        "description": "Type of team alert delivered to an Alert webhook destination.",
+        "enum": [
+          "alert.verification.in_review",
+          "alert.business_verification.in_review",
+          "alert.transaction.held",
+          "alert.aml.monitoring_hit",
+          "alert.billing.low_balance",
+          "alert.billing.bank_connections_ending",
+          "alert.billing.autorefill_failed",
+          "alert.billing.backup_card_charged",
+          "alert.webhook.delivery_failing",
+          "alert.service.degraded",
+          "alert.service.recovered",
+          "alert.test"
+        ]
+      },
+      "AlertSeverity": {
+        "type": "string",
+        "description": "Severity assigned to the alert type.",
+        "enum": [
+          "info",
+          "warning",
+          "critical"
+        ]
+      },
+      "AlertOrganization": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Organization ID.",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "description": "Organization name. May be empty."
+          }
+        }
+      },
+      "AlertData": {
+        "type": "object",
+        "description": "Data shared by every alert. Ignore additional keys you do not recognize.",
+        "required": [
+          "event",
+          "label",
+          "value"
+        ],
+        "properties": {
+          "event": {
+            "type": "string",
+            "description": "Event key for the alert."
+          },
+          "label": {
+            "type": "string",
+            "description": "English label for the item or value the alert concerns."
+          },
+          "value": {
+            "type": "string",
+            "description": "Display value for the labeled item."
+          }
+        }
+      },
+      "AlertWebhookEnvelope": {
+        "type": "object",
+        "description": "Shared body for team alerts. Configure an Alert webhook destination in Organization settings > Team notifications.",
+        "required": [
+          "webhook_type",
+          "alert_id",
+          "created_at",
+          "severity",
+          "organization",
+          "title",
+          "subtitle",
+          "data",
+          "url"
+        ],
+        "properties": {
+          "webhook_type": {
+            "$ref": "#/components/schemas/AlertWebhookType"
+          },
+          "alert_id": {
+            "type": "string",
+            "description": "Unique alert ID. Use this ID to deduplicate retries.",
+            "pattern": "^alt_[0-9a-f]{16}$"
+          },
+          "created_at": {
+            "type": "integer",
+            "description": "Unix time in seconds when Didit created the alert. This value stays the same on retries.",
+            "format": "int64"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/AlertSeverity"
+          },
+          "organization": {
+            "$ref": "#/components/schemas/AlertOrganization"
+          },
+          "title": {
+            "type": "string",
+            "description": "Short English headline."
+          },
+          "subtitle": {
+            "type": "string",
+            "description": "English explanation. May be empty."
+          },
+          "data": {
+            "$ref": "#/components/schemas/AlertData"
+          },
+          "url": {
+            "type": "string",
+            "description": "Link to the related page in the Didit console.",
+            "format": "uri"
+          }
+        }
+      },
+      "ServiceStatusAlertData": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AlertData"
+          },
+          {
+            "type": "object",
+            "required": [
+              "service",
+              "status",
+              "incident_id",
+              "service_name",
+              "state",
+              "affected",
+              "country_name",
+              "started_at",
+              "resolved_at",
+              "duration_minutes",
+              "title",
+              "body"
+            ],
+            "properties": {
+              "service": {
+                "type": "string",
+                "description": "Service key from GET /v3/status/."
+              },
+              "status": {
+                "type": "string",
+                "description": "Service status reported in this alert.",
+                "enum": [
+                  "degraded",
+                  "down",
+                  "recovered"
+                ]
+              },
+              "incident_id": {
+                "type": "string",
+                "description": "Incident ID from GET /v3/status/.",
+                "format": "uuid"
+              },
+              "service_name": {
+                "type": "string",
+                "description": "English service name."
+              },
+              "state": {
+                "type": "string",
+                "description": "Incident state. A resolved incident keeps the last state it had.",
+                "enum": [
+                  "degraded",
+                  "down"
+                ]
+              },
+              "affected": {
+                "type": "string",
+                "description": "Affected scope, such as a registry. May be empty."
+              },
+              "country_name": {
+                "type": "string",
+                "description": "Affected country in English. May be empty."
+              },
+              "started_at": {
+                "type": "string",
+                "description": "Time when the incident started.",
+                "format": "date-time"
+              },
+              "resolved_at": {
+                "type": "string",
+                "description": "Time when the incident ended. Null while it is open.",
+                "format": "date-time",
+                "nullable": true
+              },
+              "duration_minutes": {
+                "type": "integer",
+                "description": "Whole minutes from start to recovery. Null while the incident is open.",
+                "minimum": 0,
+                "nullable": true
+              },
+              "title": {
+                "type": "string",
+                "description": "English incident headline."
+              },
+              "body": {
+                "type": "string",
+                "description": "English incident description."
+              }
+            }
+          }
+        ]
+      },
+      "VerificationInReviewAlert": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AlertWebhookEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "webhook_type": {
+                "type": "string",
+                "enum": [
+                  "alert.verification.in_review"
+                ]
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "warning"
+                ]
+              },
+              "data": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AlertData"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "event"
+                    ],
+                    "properties": {
+                      "event": {
+                        "type": "string",
+                        "enum": [
+                          "session_in_review"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "BusinessVerificationInReviewAlert": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AlertWebhookEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "webhook_type": {
+                "type": "string",
+                "enum": [
+                  "alert.business_verification.in_review"
+                ]
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "warning"
+                ]
+              },
+              "data": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AlertData"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "event"
+                    ],
+                    "properties": {
+                      "event": {
+                        "type": "string",
+                        "enum": [
+                          "business_session_in_review"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "TransactionHeldAlert": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AlertWebhookEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "webhook_type": {
+                "type": "string",
+                "enum": [
+                  "alert.transaction.held"
+                ]
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "warning"
+                ]
+              },
+              "data": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AlertData"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "event"
+                    ],
+                    "properties": {
+                      "event": {
+                        "type": "string",
+                        "enum": [
+                          "transaction_in_review"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "AmlMonitoringHitAlert": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AlertWebhookEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "webhook_type": {
+                "type": "string",
+                "enum": [
+                  "alert.aml.monitoring_hit"
+                ]
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "warning"
+                ]
+              },
+              "data": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AlertData"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "event"
+                    ],
+                    "properties": {
+                      "event": {
+                        "type": "string",
+                        "enum": [
+                          "aml_ongoing_hit"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "BillingLowBalanceAlert": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AlertWebhookEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "webhook_type": {
+                "type": "string",
+                "enum": [
+                  "alert.billing.low_balance"
+                ]
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "warning"
+                ]
+              },
+              "data": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AlertData"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "event"
+                    ],
+                    "properties": {
+                      "event": {
+                        "type": "string",
+                        "enum": [
+                          "low_balance"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "BillingBankConnectionsEndingAlert": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AlertWebhookEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "webhook_type": {
+                "type": "string",
+                "enum": [
+                  "alert.billing.bank_connections_ending"
+                ]
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "critical"
+                ]
+              },
+              "data": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AlertData"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "event"
+                    ],
+                    "properties": {
+                      "event": {
+                        "type": "string",
+                        "enum": [
+                          "bank_connections_ending"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "BillingAutorefillFailedAlert": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AlertWebhookEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "webhook_type": {
+                "type": "string",
+                "enum": [
+                  "alert.billing.autorefill_failed"
+                ]
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "critical"
+                ]
+              },
+              "data": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AlertData"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "event",
+                      "paused"
+                    ],
+                    "properties": {
+                      "event": {
+                        "type": "string",
+                        "enum": [
+                          "auto_refill_failed"
+                        ]
+                      },
+                      "paused": {
+                        "type": "boolean",
+                        "description": "Whether automatic top-ups are paused until you update the card."
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "BillingBackupCardChargedAlert": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AlertWebhookEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "webhook_type": {
+                "type": "string",
+                "enum": [
+                  "alert.billing.backup_card_charged"
+                ]
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "warning"
+                ]
+              },
+              "data": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AlertData"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "event"
+                    ],
+                    "properties": {
+                      "event": {
+                        "type": "string",
+                        "enum": [
+                          "backup_card_charged"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "WebhookDeliveryFailingAlert": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AlertWebhookEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "webhook_type": {
+                "type": "string",
+                "enum": [
+                  "alert.webhook.delivery_failing"
+                ]
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "warning"
+                ]
+              },
+              "data": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AlertData"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "event"
+                    ],
+                    "properties": {
+                      "event": {
+                        "type": "string",
+                        "enum": [
+                          "webhook_delivery_failure"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "ServiceDegradedAlert": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AlertWebhookEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "webhook_type": {
+                "type": "string",
+                "enum": [
+                  "alert.service.degraded"
+                ]
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "critical"
+                ]
+              },
+              "data": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/ServiceStatusAlertData"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "event",
+                      "status",
+                      "resolved_at",
+                      "duration_minutes"
+                    ],
+                    "properties": {
+                      "event": {
+                        "type": "string",
+                        "enum": [
+                          "service_status_down"
+                        ]
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "degraded",
+                          "down"
+                        ]
+                      },
+                      "resolved_at": {
+                        "type": "string",
+                        "nullable": true,
+                        "enum": [
+                          null
+                        ]
+                      },
+                      "duration_minutes": {
+                        "type": "integer",
+                        "nullable": true,
+                        "enum": [
+                          null
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "ServiceRecoveredAlert": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AlertWebhookEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "webhook_type": {
+                "type": "string",
+                "enum": [
+                  "alert.service.recovered"
+                ]
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "info"
+                ]
+              },
+              "data": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/ServiceStatusAlertData"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "event",
+                      "status",
+                      "resolved_at",
+                      "duration_minutes"
+                    ],
+                    "properties": {
+                      "event": {
+                        "type": "string",
+                        "enum": [
+                          "service_status_recovered"
+                        ]
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "recovered"
+                        ]
+                      },
+                      "resolved_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "duration_minutes": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "TestAlert": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AlertWebhookEnvelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "webhook_type": {
+                "type": "string",
+                "enum": [
+                  "alert.test"
+                ]
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "info"
+                ]
+              },
+              "data": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/AlertData"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "event"
+                    ],
+                    "properties": {
+                      "event": {
+                        "type": "string",
+                        "enum": [
+                          "test"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "AlertWebhookPayload": {
+        "description": "Known alert webhook payloads, distinguished by webhook_type. Ignore unrecognized alert types and data keys. See https://docs.didit.me/integration/alert-webhooks.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/VerificationInReviewAlert"
+          },
+          {
+            "$ref": "#/components/schemas/BusinessVerificationInReviewAlert"
+          },
+          {
+            "$ref": "#/components/schemas/TransactionHeldAlert"
+          },
+          {
+            "$ref": "#/components/schemas/AmlMonitoringHitAlert"
+          },
+          {
+            "$ref": "#/components/schemas/BillingLowBalanceAlert"
+          },
+          {
+            "$ref": "#/components/schemas/BillingBankConnectionsEndingAlert"
+          },
+          {
+            "$ref": "#/components/schemas/BillingAutorefillFailedAlert"
+          },
+          {
+            "$ref": "#/components/schemas/BillingBackupCardChargedAlert"
+          },
+          {
+            "$ref": "#/components/schemas/WebhookDeliveryFailingAlert"
+          },
+          {
+            "$ref": "#/components/schemas/ServiceDegradedAlert"
+          },
+          {
+            "$ref": "#/components/schemas/ServiceRecoveredAlert"
+          },
+          {
+            "$ref": "#/components/schemas/TestAlert"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "webhook_type",
+          "mapping": {
+            "alert.verification.in_review": "#/components/schemas/VerificationInReviewAlert",
+            "alert.business_verification.in_review": "#/components/schemas/BusinessVerificationInReviewAlert",
+            "alert.transaction.held": "#/components/schemas/TransactionHeldAlert",
+            "alert.aml.monitoring_hit": "#/components/schemas/AmlMonitoringHitAlert",
+            "alert.billing.low_balance": "#/components/schemas/BillingLowBalanceAlert",
+            "alert.billing.bank_connections_ending": "#/components/schemas/BillingBankConnectionsEndingAlert",
+            "alert.billing.autorefill_failed": "#/components/schemas/BillingAutorefillFailedAlert",
+            "alert.billing.backup_card_charged": "#/components/schemas/BillingBackupCardChargedAlert",
+            "alert.webhook.delivery_failing": "#/components/schemas/WebhookDeliveryFailingAlert",
+            "alert.service.degraded": "#/components/schemas/ServiceDegradedAlert",
+            "alert.service.recovered": "#/components/schemas/ServiceRecoveredAlert",
+            "alert.test": "#/components/schemas/TestAlert"
+          }
+        }
+      },
       "DocumentAIDetectedCode": {
         "type": "object",
         "required": [
@@ -169603,6 +170456,26 @@
       }
     },
     "parameters": {
+      "AlertSignatureV2": {
+        "name": "X-Signature-V2",
+        "in": "header",
+        "required": true,
+        "description": "Hex-encoded HMAC-SHA256 of the X-Timestamp header, a period and the raw request body, keyed with the full destination signing secret including its whsec_ prefix. Compare signatures in constant time before parsing JSON.",
+        "schema": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "AlertTimestamp": {
+        "name": "X-Timestamp",
+        "in": "header",
+        "required": true,
+        "description": "Unix time in seconds when Didit signed this delivery attempt. Each retry has a fresh timestamp. Reject timestamps more than five minutes from your clock.",
+        "schema": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
       "WebhookSignature": {
         "name": "X-Signature",
         "in": "header",
@@ -169686,6 +170559,631 @@
     }
   },
   "x-webhooks": {
+    "alert.verification.in_review": {
+      "post": {
+        "summary": "Verification needs review",
+        "description": "A live identity verification was flagged for manual review. Didit sends this alert to Alert webhook destinations selected in the “Verifications in review” routing rule.",
+        "tags": [
+          "Webhook"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AlertSignatureV2"
+          },
+          {
+            "$ref": "#/components/parameters/AlertTimestamp"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerificationInReviewAlert"
+              },
+              "example": {
+                "alert_id": "alt_0000000000000001",
+                "created_at": 1795594500,
+                "data": {
+                  "event": "session_in_review",
+                  "label": "Session",
+                  "value": "#1042"
+                },
+                "organization": {
+                  "id": "00000000-0000-4000-8000-000000000001",
+                  "name": ""
+                },
+                "severity": "warning",
+                "subtitle": "A KYC or KYB verification was completed and flagged for manual review.",
+                "title": "Verification in review",
+                "url": "https://business.didit.me/console/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002/verifications?session-id=00000000-0000-4000-8000-000000000003",
+                "webhook_type": "alert.verification.in_review"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Acknowledge within five seconds. Didit retries timeouts, connection failures and retryable HTTP responses for about 24 hours. See https://docs.didit.me/integration/alert-webhooks#retries."
+          }
+        }
+      }
+    },
+    "alert.business_verification.in_review": {
+      "post": {
+        "summary": "Business verification needs review",
+        "description": "A live business verification needs manual review. Didit sends this alert to Alert webhook destinations selected in the “Verifications in review” routing rule.",
+        "tags": [
+          "Webhook"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AlertSignatureV2"
+          },
+          {
+            "$ref": "#/components/parameters/AlertTimestamp"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BusinessVerificationInReviewAlert"
+              },
+              "example": {
+                "alert_id": "alt_0000000000000002",
+                "created_at": 1795594501,
+                "data": {
+                  "event": "business_session_in_review",
+                  "label": "Business session",
+                  "value": "#1042"
+                },
+                "organization": {
+                  "id": "00000000-0000-4000-8000-000000000001",
+                  "name": ""
+                },
+                "severity": "warning",
+                "subtitle": "A company verification lands in In review.",
+                "title": "Business verification in review",
+                "url": "https://business.didit.me/console/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002/kyb/verifications?session-id=00000000-0000-4000-8000-000000000003",
+                "webhook_type": "alert.business_verification.in_review"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Acknowledge within five seconds. Didit retries timeouts, connection failures and retryable HTTP responses for about 24 hours. See https://docs.didit.me/integration/alert-webhooks#retries."
+          }
+        }
+      }
+    },
+    "alert.transaction.held": {
+      "post": {
+        "summary": "Transaction held for review",
+        "description": "A transaction monitoring rule flagged a live transaction for review. Didit sends this alert to Alert webhook destinations selected in the “AML hits and transaction alerts” routing rule.",
+        "tags": [
+          "Webhook"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AlertSignatureV2"
+          },
+          {
+            "$ref": "#/components/parameters/AlertTimestamp"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransactionHeldAlert"
+              },
+              "example": {
+                "alert_id": "alt_0000000000000003",
+                "created_at": 1795594502,
+                "data": {
+                  "event": "transaction_in_review",
+                  "label": "Transaction",
+                  "value": "#1042"
+                },
+                "organization": {
+                  "id": "00000000-0000-4000-8000-000000000001",
+                  "name": ""
+                },
+                "severity": "warning",
+                "subtitle": "A monitored transaction was flagged by your rules and needs review.",
+                "title": "Transaction in review",
+                "url": "https://business.didit.me/console/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002/transactions?transaction-id=00000000-0000-4000-8000-000000000004",
+                "webhook_type": "alert.transaction.held"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Acknowledge within five seconds. Didit retries timeouts, connection failures and retryable HTTP responses for about 24 hours. See https://docs.didit.me/integration/alert-webhooks#retries."
+          }
+        }
+      }
+    },
+    "alert.aml.monitoring_hit": {
+      "post": {
+        "summary": "New AML monitoring hit",
+        "description": "Ongoing AML monitoring found a new hit on a live verification. Didit sends this alert to Alert webhook destinations selected in the “AML hits and transaction alerts” routing rule.",
+        "tags": [
+          "Webhook"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AlertSignatureV2"
+          },
+          {
+            "$ref": "#/components/parameters/AlertTimestamp"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AmlMonitoringHitAlert"
+              },
+              "example": {
+                "alert_id": "alt_0000000000000004",
+                "created_at": 1795594503,
+                "data": {
+                  "event": "aml_ongoing_hit",
+                  "label": "Session",
+                  "value": "#1042"
+                },
+                "organization": {
+                  "id": "00000000-0000-4000-8000-000000000001",
+                  "name": ""
+                },
+                "severity": "warning",
+                "subtitle": "Ongoing AML monitoring found a new sanctions/PEP hit or adverse-media match.",
+                "title": "New AML ongoing monitoring hit",
+                "url": "https://business.didit.me/console/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002/verifications?session-id=00000000-0000-4000-8000-000000000003",
+                "webhook_type": "alert.aml.monitoring_hit"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Acknowledge within five seconds. Didit retries timeouts, connection failures and retryable HTTP responses for about 24 hours. See https://docs.didit.me/integration/alert-webhooks#retries."
+          }
+        }
+      }
+    },
+    "alert.billing.low_balance": {
+      "post": {
+        "summary": "Balance below threshold",
+        "description": "The organization’s balance dropped below its configured threshold. Didit sends this alert to Alert webhook destinations selected in the “Billing: low balance, receipts, plan changes” routing rule.",
+        "tags": [
+          "Webhook"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AlertSignatureV2"
+          },
+          {
+            "$ref": "#/components/parameters/AlertTimestamp"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingLowBalanceAlert"
+              },
+              "example": {
+                "alert_id": "alt_0000000000000005",
+                "created_at": 1795594504,
+                "data": {
+                  "event": "low_balance",
+                  "label": "Balance",
+                  "value": "$12.00"
+                },
+                "organization": {
+                  "id": "00000000-0000-4000-8000-000000000001",
+                  "name": ""
+                },
+                "severity": "warning",
+                "subtitle": "Your organization's balance dropped below your configured threshold of $25.00.",
+                "title": "Low balance",
+                "url": "https://business.didit.me/console/00000000-0000-4000-8000-000000000001/billing",
+                "webhook_type": "alert.billing.low_balance"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Acknowledge within five seconds. Didit retries timeouts, connection failures and retryable HTTP responses for about 24 hours. See https://docs.didit.me/integration/alert-webhooks#retries."
+          }
+        }
+      }
+    },
+    "alert.billing.bank_connections_ending": {
+      "post": {
+        "summary": "Bank connections ending",
+        "description": "The balance cannot cover the coming month for ongoing bank connections. Didit sends a warning, a reminder one day before the deadline and a notice when unpaid connections end. The deadline is 20:00 UTC on the last day of the month. Didit sends this alert to Alert webhook destinations selected in the “Billing: low balance, receipts, plan changes” routing rule.",
+        "tags": [
+          "Webhook"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AlertSignatureV2"
+          },
+          {
+            "$ref": "#/components/parameters/AlertTimestamp"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingBankConnectionsEndingAlert"
+              },
+              "example": {
+                "alert_id": "alt_0000000000000006",
+                "created_at": 1795982400,
+                "data": {
+                  "event": "bank_connections_ending",
+                  "label": "Deadline",
+                  "value": "Nov 30, 2026 at 20:00 UTC"
+                },
+                "organization": {
+                  "id": "00000000-0000-4000-8000-000000000001",
+                  "name": ""
+                },
+                "severity": "critical",
+                "subtitle": "Your balance cannot pay December 2026 for your ongoing bank connections. To keep them, top up before Nov 30, 2026 at 20:00 UTC. Any connection still unpaid at that time ends, and nothing more is charged for it.",
+                "title": "Last day to keep your bank connections",
+                "url": "https://business.didit.me/console/00000000-0000-4000-8000-000000000001/billing",
+                "webhook_type": "alert.billing.bank_connections_ending"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Acknowledge within five seconds. Didit retries timeouts, connection failures and retryable HTTP responses for about 24 hours. See https://docs.didit.me/integration/alert-webhooks#retries."
+          }
+        }
+      }
+    },
+    "alert.billing.autorefill_failed": {
+      "post": {
+        "summary": "Automatic top-up failed",
+        "description": "An automatic top-up failed because the payment card was declined. Didit sends this alert to Alert webhook destinations selected in the “Billing: payment or auto-refill failed” routing rule.",
+        "tags": [
+          "Webhook"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AlertSignatureV2"
+          },
+          {
+            "$ref": "#/components/parameters/AlertTimestamp"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingAutorefillFailedAlert"
+              },
+              "example": {
+                "alert_id": "alt_0000000000000007",
+                "created_at": 1795594506,
+                "data": {
+                  "event": "auto_refill_failed",
+                  "label": "Top-up",
+                  "paused": true,
+                  "value": "$50.00"
+                },
+                "organization": {
+                  "id": "00000000-0000-4000-8000-000000000001",
+                  "name": ""
+                },
+                "severity": "critical",
+                "subtitle": "Your card was declined when Didit tried to top up your balance automatically.",
+                "title": "Auto-refill paused",
+                "url": "https://business.didit.me/console/00000000-0000-4000-8000-000000000001/billing",
+                "webhook_type": "alert.billing.autorefill_failed"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Acknowledge within five seconds. Didit retries timeouts, connection failures and retryable HTTP responses for about 24 hours. See https://docs.didit.me/integration/alert-webhooks#retries."
+          }
+        }
+      }
+    },
+    "alert.billing.backup_card_charged": {
+      "post": {
+        "summary": "Backup card charged",
+        "description": "An automatic charge was declined on one card and paid by a backup card. Didit sends this alert to Alert webhook destinations selected in the “Billing: payment or auto-refill failed” routing rule.",
+        "tags": [
+          "Webhook"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AlertSignatureV2"
+          },
+          {
+            "$ref": "#/components/parameters/AlertTimestamp"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingBackupCardChargedAlert"
+              },
+              "example": {
+                "alert_id": "alt_0000000000000008",
+                "created_at": 1795594507,
+                "data": {
+                  "event": "backup_card_charged",
+                  "label": "Amount",
+                  "value": "$50.00"
+                },
+                "organization": {
+                  "id": "00000000-0000-4000-8000-000000000001",
+                  "name": ""
+                },
+                "severity": "warning",
+                "subtitle": "Card ending 1111 was declined on Nov 25, so we charged your auto top-up, $50.00, to your next card, Card ending 2222, right away. Live checks keep running, and $50.00 is added to your balance.\n\nUpdate Card ending 1111, or make Card ending 2222 your primary card, so the next charge goes through on the first try.",
+                "title": "Your backup card paid your auto top-up",
+                "url": "https://business.didit.me/console/00000000-0000-4000-8000-000000000001/billing",
+                "webhook_type": "alert.billing.backup_card_charged"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Acknowledge within five seconds. Didit retries timeouts, connection failures and retryable HTTP responses for about 24 hours. See https://docs.didit.me/integration/alert-webhooks#retries."
+          }
+        }
+      }
+    },
+    "alert.webhook.delivery_failing": {
+      "post": {
+        "summary": "Verification webhook delivery failing",
+        "description": "Delivery to a verification webhook endpoint is failing. Didit sends this alert to Alert webhook destinations selected in the “Webhook deliveries failing” routing rule.",
+        "tags": [
+          "Webhook"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AlertSignatureV2"
+          },
+          {
+            "$ref": "#/components/parameters/AlertTimestamp"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookDeliveryFailingAlert"
+              },
+              "example": {
+                "alert_id": "alt_0000000000000009",
+                "created_at": 1795594508,
+                "data": {
+                  "event": "webhook_delivery_failure",
+                  "label": "Endpoint",
+                  "value": "Verification results"
+                },
+                "organization": {
+                  "id": "00000000-0000-4000-8000-000000000001",
+                  "name": ""
+                },
+                "severity": "warning",
+                "subtitle": "A webhook endpoint failed to respond after 3 delivery attempts.",
+                "title": "Webhook delivery failed",
+                "url": "https://business.didit.me/console/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002/developers/webhooks",
+                "webhook_type": "alert.webhook.delivery_failing"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Acknowledge within five seconds. Didit retries timeouts, connection failures and retryable HTTP responses for about 24 hours. See https://docs.didit.me/integration/alert-webhooks#retries."
+          }
+        }
+      }
+    },
+    "alert.service.degraded": {
+      "post": {
+        "summary": "Service degraded or down",
+        "description": "A service used by the organization entered the degraded or down state. Didit sends this alert to Alert webhook destinations selected in the “Service status: degraded or down” routing rule.",
+        "tags": [
+          "Webhook"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AlertSignatureV2"
+          },
+          {
+            "$ref": "#/components/parameters/AlertTimestamp"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServiceDegradedAlert"
+              },
+              "example": {
+                "alert_id": "alt_000000000000000a",
+                "created_at": 1795593600,
+                "data": {
+                  "affected": "",
+                  "body": "AML screening checks may be slow or fail since 08:00 UTC.",
+                  "country_name": "",
+                  "duration_minutes": null,
+                  "event": "service_status_down",
+                  "incident_id": "00000000-0000-4000-8000-000000000005",
+                  "label": "Service",
+                  "resolved_at": null,
+                  "service": "service_aml_screening",
+                  "service_name": "AML screening",
+                  "started_at": "2026-11-25T08:00:00+00:00",
+                  "state": "degraded",
+                  "status": "degraded",
+                  "title": "AML screening is degraded.",
+                  "value": "AML screening"
+                },
+                "organization": {
+                  "id": "00000000-0000-4000-8000-000000000001",
+                  "name": ""
+                },
+                "severity": "critical",
+                "subtitle": "",
+                "title": "Service degraded",
+                "url": "https://business.didit.me/console/00000000-0000-4000-8000-000000000001",
+                "webhook_type": "alert.service.degraded"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Acknowledge within five seconds. Didit retries timeouts, connection failures and retryable HTTP responses for about 24 hours. See https://docs.didit.me/integration/alert-webhooks#retries."
+          }
+        }
+      }
+    },
+    "alert.service.recovered": {
+      "post": {
+        "summary": "Service recovered",
+        "description": "A service recovered from an incident previously reported to the organization. Didit sends this alert to Alert webhook destinations selected in the “Service status: back to normal” routing rule.",
+        "tags": [
+          "Webhook"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AlertSignatureV2"
+          },
+          {
+            "$ref": "#/components/parameters/AlertTimestamp"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServiceRecoveredAlert"
+              },
+              "example": {
+                "alert_id": "alt_000000000000000b",
+                "created_at": 1795594510,
+                "data": {
+                  "affected": "",
+                  "body": "Recovered at 08:15 UTC after 15 minutes.",
+                  "country_name": "",
+                  "duration_minutes": 15,
+                  "event": "service_status_recovered",
+                  "incident_id": "00000000-0000-4000-8000-000000000005",
+                  "label": "Service",
+                  "resolved_at": "2026-11-25T08:15:00+00:00",
+                  "service": "service_aml_screening",
+                  "service_name": "AML screening",
+                  "started_at": "2026-11-25T08:00:00+00:00",
+                  "state": "degraded",
+                  "status": "recovered",
+                  "title": "AML screening is back to normal.",
+                  "value": "AML screening"
+                },
+                "organization": {
+                  "id": "00000000-0000-4000-8000-000000000001",
+                  "name": ""
+                },
+                "severity": "info",
+                "subtitle": "",
+                "title": "Service back to normal",
+                "url": "https://business.didit.me/console/00000000-0000-4000-8000-000000000001",
+                "webhook_type": "alert.service.recovered"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Acknowledge within five seconds. Didit retries timeouts, connection failures and retryable HTTP responses for about 24 hours. See https://docs.didit.me/integration/alert-webhooks#retries."
+          }
+        }
+      }
+    },
+    "alert.test": {
+      "post": {
+        "summary": "Test alert",
+        "description": "A team member selected Send test for this Alert webhook destination in the console. Didit sends the test only to that destination.",
+        "tags": [
+          "Webhook"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AlertSignatureV2"
+          },
+          {
+            "$ref": "#/components/parameters/AlertTimestamp"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestAlert"
+              },
+              "example": {
+                "alert_id": "alt_000000000000000c",
+                "created_at": 1795594511,
+                "data": {
+                  "event": "test",
+                  "label": "Destination",
+                  "value": "Team alerts"
+                },
+                "organization": {
+                  "id": "00000000-0000-4000-8000-000000000001",
+                  "name": ""
+                },
+                "severity": "info",
+                "subtitle": "An admin sent this from Team notifications to check that alerts arrive here.",
+                "title": "Test alert from Didit",
+                "url": "https://business.didit.me/console/00000000-0000-4000-8000-000000000001/settings/notifications",
+                "webhook_type": "alert.test"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Acknowledge within five seconds. Test alerts get a single attempt."
+          }
+        }
+      }
+    },
     "status.updated": {
       "post": {
         "summary": "Session status changed",
