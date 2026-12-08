@@ -95,30 +95,157 @@ func canonicalJSON(v any, limit int) ([]byte, error) {
 // than the input. Nothing is kept, so this costs time in proportion to the
 // size of v.
 func measureJSON(v any) (int, error) {
-	e := encoder{measure: true}
-	if err := e.value(v, 0); err != nil {
-		return 0, err
+	return measureValue(v, 0)
+}
+
+func measureValue(v any, depth int) (int, error) {
+	if depth > maxDepth {
+		return 0, errors.New("JSON nesting is too deep")
 	}
-	return e.n + len(e.buf), nil
+	switch v := v.(type) {
+	case nil:
+		return 4, nil
+	case bool:
+		if v {
+			return 4, nil
+		}
+		return 5, nil
+	case string:
+		if !utf8.ValidString(v) {
+			return 0, errors.New("string is not valid UTF-8")
+		}
+		return measuredStringLen(v), nil
+	case json.Number:
+		return measureNumber(string(v))
+	case float64:
+		return measureFloat(v)
+	case float32:
+		return measureFloat(float64(v))
+	case int:
+		return measureInt64(int64(v)), nil
+	case int8:
+		return measureInt64(int64(v)), nil
+	case int16:
+		return measureInt64(int64(v)), nil
+	case int32:
+		return measureInt64(int64(v)), nil
+	case int64:
+		return measureInt64(v), nil
+	case uint:
+		return measureUint64(uint64(v)), nil
+	case uint8:
+		return measureUint64(uint64(v)), nil
+	case uint16:
+		return measureUint64(uint64(v)), nil
+	case uint32:
+		return measureUint64(uint64(v)), nil
+	case uint64:
+		return measureUint64(v), nil
+	case map[string]any:
+		n := 2 // '{' and '}'
+		first := true
+		for k, val := range v {
+			if !utf8.ValidString(k) {
+				return 0, errors.New("object key is not valid UTF-8")
+			}
+			if !first {
+				n++
+			}
+			first = false
+			vn, err := measureValue(val, depth+1)
+			if err != nil {
+				return 0, err
+			}
+			n += measuredStringLen(k) + 1 + vn
+		}
+		return n, nil
+	case []any:
+		n := 2 // '[' and ']'
+		for i, item := range v {
+			if i > 0 {
+				n++
+			}
+			vn, err := measureValue(item, depth+1)
+			if err != nil {
+				return 0, err
+			}
+			n += vn
+		}
+		return n, nil
+	default:
+		return 0, fmt.Errorf("unsupported value of type %T in the JSON payload", v)
+	}
+}
+
+func measureNumber(s string) (int, error) {
+	if !isJSONNumber(s) {
+		return 0, fmt.Errorf("invalid JSON number %q", s)
+	}
+	if isIntegerLiteral(s) {
+		if s == "-0" {
+			return 1, nil
+		}
+		return len(s), nil
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return 0, fmt.Errorf("number %s overflows a float64", s)
+	}
+	return measureFloat(f)
+}
+
+func measureFloat(f float64) (int, error) {
+	var tmp [32]byte
+	switch {
+	case math.IsNaN(f) || math.IsInf(f, 0):
+		return 0, errors.New("NaN and Infinity are not valid JSON")
+	case f != math.Trunc(f):
+		return len(appendPyRepr(tmp[:0], f)), nil
+	case f < -(1<<63) || f >= 1<<63:
+		return len(strconv.AppendFloat(tmp[:0], f, 'e', -1, 64)), nil
+	default:
+		return len(strconv.AppendInt(tmp[:0], int64(f), 10)), nil
+	}
+}
+
+func measureInt64(n int64) int {
+	var tmp [24]byte
+	return len(strconv.AppendInt(tmp[:0], n, 10))
+}
+
+func measureUint64(n uint64) int {
+	var tmp [24]byte
+	return len(strconv.AppendUint(tmp[:0], n, 10))
+}
+
+// measuredStringLen returns the byte length appendString writes for s.
+func measuredStringLen(s string) int {
+	n := len(s) + 2 // quotes
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 0x20 && c != '"' && c != '\\' {
+			continue
+		}
+		switch c {
+		case '"', '\\', '\n', '\r', '\t', '\b', '\f':
+			n++
+		default:
+			n += 5 // \u00XX
+		}
+	}
+	return n
 }
 
 type encoder struct {
 	buf   []byte
 	limit int // see canonicalJSON
-	// measure discards the output as it goes, counting it in n (see
-	// measureJSON).
-	measure bool
-	n       int
 }
 
 func (e *encoder) value(v any, depth int) error {
 	if depth > maxDepth {
 		return errors.New("JSON nesting is too deep")
 	}
-	if e.measure {
-		e.n += len(e.buf)
-		e.buf = e.buf[:0]
-	} else if e.limit > 0 && len(e.buf) > e.limit {
+	if e.limit > 0 && len(e.buf) > e.limit {
 		return errTooLong
 	}
 	switch v := v.(type) {
@@ -225,8 +352,6 @@ func (e *encoder) float(f float64) error {
 		return errors.New("NaN and Infinity are not valid JSON")
 	case f != math.Trunc(f):
 		e.buf = appendPyRepr(e.buf, f)
-	case e.measure && (f < -(1<<63) || f >= 1<<63):
-		e.buf = strconv.AppendFloat(e.buf, f, 'e', -1, 64)
 	default:
 		e.buf = appendIntegral(e.buf, f)
 	}
@@ -254,7 +379,8 @@ func appendIntegral(b []byte, f float64) []byte {
 // [-4, 16) (with ".0" for integral values) and in scientific notation
 // otherwise, written like 1e-05 or 1.5e+16.
 func appendPyRepr(b []byte, f float64) []byte {
-	sci := strconv.AppendFloat(nil, f, 'e', -1, 64)
+	var tmp [32]byte
+	sci := strconv.AppendFloat(tmp[:0], f, 'e', -1, 64)
 	i := bytes.IndexByte(sci, 'e')
 	exp, _ := strconv.Atoi(string(sci[i+1:]))
 	if exp < -4 || exp >= 16 {

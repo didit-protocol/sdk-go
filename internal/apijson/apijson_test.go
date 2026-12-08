@@ -135,3 +135,73 @@ func TestFields(t *testing.T) {
 		t.Fatalf("%v %v", idx, names)
 	}
 }
+
+func TestMarshalObjectFastPaths(t *testing.T) {
+	type allScalars struct {
+		S   string  `json:"s"`
+		Esc string  `json:"esc"`
+		B   bool    `json:"b"`
+		I   int64   `json:"i"`
+		U   uint64  `json:"u"`
+		F32 float32 `json:"f32"`
+		F64 float64 `json:"f64"`
+		Sci float64 `json:"sci"`
+	}
+	v := allScalars{S: "plain", Esc: "a\"b\n日本語", B: true, I: -42, U: 99, F32: 1.5, F64: 2.25, Sci: 1e-9}
+	got, err := MarshalObject(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"s":"plain","esc":"a\"b\n日本語","b":true,"i":-42,"u":99,"f32":1.5,"f64":2.25,"sci":1e-9}`
+	if string(got) != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+	// Marshal scalar fast paths
+	for _, tc := range []struct {
+		v    any
+		want string
+	}{
+		{"hello", `"hello"`},
+		{true, "true"},
+		{false, "false"},
+		{int(7), "7"},
+		{int64(-9), "-9"},
+	} {
+		b, err := Marshal(tc.v)
+		if err != nil || string(b) != tc.want {
+			t.Fatalf("Marshal(%v) = %s, %v; want %s", tc.v, b, err, tc.want)
+		}
+	}
+}
+
+func TestUnmarshalObjectEdgeCases(t *testing.T) {
+	type target struct {
+		Name string  `json:"name"`
+		Flag bool    `json:"flag"`
+		N    int64   `json:"n"`
+		U    uint64  `json:"u"`
+		F    float64 `json:"f"`
+	}
+	// Escaped key name, duplicate key overridden by null, whitespace around values, nested extra object.
+	data := `{ "na\u006de" : "first" , "name" : null , "flag" : false , "n" : -12 , "u" : 7 , "f" : 3.5 , "extra\nkey" : {"a":"\"}"} }`
+	var r target
+	meta, err := UnmarshalObject([]byte(data), &r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Name != "" || meta.Fields["name"] != FieldNull {
+		t.Fatalf("duplicate key + null: name=%q state=%d", r.Name, meta.Fields["name"])
+	}
+	if r.Flag || r.N != -12 || r.U != 7 || r.F != 3.5 {
+		t.Fatalf("decoded %+v", r)
+	}
+	if string(meta.Extra["extra\nkey"]) != `{"a":"\"}"}` {
+		t.Fatalf("extra = %s", meta.Extra["extra\nkey"])
+	}
+	// Empty object produces non-nil Fields map.
+	var empty target
+	meta, err = UnmarshalObject([]byte(`{   }`), &empty)
+	if err != nil || meta.Fields == nil || len(meta.Fields) != 0 {
+		t.Fatalf("empty object: %+v %v", meta, err)
+	}
+}
