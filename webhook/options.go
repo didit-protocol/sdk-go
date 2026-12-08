@@ -16,7 +16,7 @@ const DefaultTolerance = 300 * time.Second
 type Option func(*config)
 
 type config struct {
-	secrets     []string // primary first
+	primary     string
 	extra       []string
 	tolerance   time.Duration
 	allowSimple bool
