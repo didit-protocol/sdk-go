@@ -7909,7 +7909,13 @@ type SessionDecisionPOAVerifications struct {
 	// URL of the proof of address document
 	DocumentFile string `json:"document_file"`
 
-	// Two-letter country code of the issuing state
+	// Country that issued the document, ISO 3166-1 alpha-3 (e.g. `TUR`). For a
+	// government-issued document whose issuer names a single country's government,
+	// it is that country even when the holder's address is abroad. Otherwise,
+	// including when the issuer names no single country or its country cannot be
+	// determined, it is the country of the address on the document, or the country
+	// of a known issuer when the address country cannot be read. The holder's
+	// country of residence is `poa_parsed_address.country`.
 	IssuingState string `json:"issuing_state"`
 
 	// Type of proof of address document
@@ -13846,9 +13852,13 @@ type SessionsListParams struct {
 	// Combine with `decided_from` for a half-open window.
 	DecidedTo Opt[time.Time] `json:"-" query:"decided_to"`
 
-	// Comma-separated country filter. For KYC rows: ISO 3166-1 alpha-3 codes of the
-	// ID document's issuing state (e.g. `ESP,USA`), which may differ from
-	// nationality. For KYB rows: the registry company's country code.
+	// Comma-separated country filter. For KYC rows: ISO 3166-1 alpha-3 codes (e.g.
+	// `ESP,USA`) matched against the ID document's issuing state, the
+	// database-validation issuing state and, for a standalone AML screening, the
+	// screened nationality. It does not match the proof-of-address,
+	// expected-details or phone country that a row's `country` can show, and an
+	// issuing state may differ from nationality. For KYB rows: the registry
+	// company's country code.
 	Country Opt[string] `json:"-" query:"country"`
 
 	// Comma-separated ID-document type codes verified in the session (KYC rows
@@ -13982,9 +13992,14 @@ type SessionsListResponseResults struct {
 	FullName string `json:"full_name"`
 
 	// ISO 3166-1 alpha-3 country associated with the session, resolved in order: ID
-	// document issuing state, database-validation issuing state, proof-of-address
-	// issuing state, expected details, then the verified phone's country. May
-	// differ from nationality.
+	// document issuing state, database-validation issuing state, the
+	// proof-of-address holder's address country (`poa_parsed_address.country`, not
+	// the proof of address `issuing_state`), expected details, then the verified
+	// phone's country. Each source except expected details is used only when the
+	// workflow's response attributes expose it; the proof-of-address source needs
+	// `poa_parsed_address` exposed. `null` when no source applies, for example a
+	// proof-of-address-only session whose workflow exposes `issuing_state` but
+	// hides `poa_parsed_address`. May differ from nationality.
 	Country string `json:"country"`
 
 	// Overall session status. See the [Verification
@@ -17530,7 +17545,9 @@ const (
 // Client.Sessions.UpdatePOAData.
 type SessionsUpdatePOADataParams struct {
 	// Country that issued the POA document, ISO 3166-1 alpha-3. Case-insensitive
-	// (normalized to uppercase); invalid codes return `400`.
+	// (normalized to uppercase); invalid codes return `400`. Correcting only the
+	// issuing state keeps the holder's address country
+	// (`poa_parsed_address.country`) unchanged.
 	IssuingState Opt[string] `json:"issuing_state"`
 
 	// POA document category. Values are uppercase - lowercase variants like
@@ -17637,7 +17654,9 @@ func (r SessionsUpdatePOADataParamsPOAParsedAddress) MarshalJSON() ([]byte, erro
 // SessionsUpdatePOADataResponse is a response object.
 type SessionsUpdatePOADataResponse struct {
 	// Country that issued the POA document, ISO 3166-1 alpha-3. Case-insensitive
-	// (normalized to uppercase); invalid codes return `400`.
+	// (normalized to uppercase); invalid codes return `400`. Correcting only the
+	// issuing state keeps the holder's address country
+	// (`poa_parsed_address.country`) unchanged.
 	IssuingState string `json:"issuing_state"`
 
 	// POA document category. Values are uppercase - lowercase variants like
