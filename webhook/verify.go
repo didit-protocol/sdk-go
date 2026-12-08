@@ -307,17 +307,12 @@ func decimalText(s string) (string, bool) {
 	return s, true
 }
 
-// headerValue returns the first value of the named header, trimmed. It also
-// finds keys that are not in canonical form, as in an http.Header built
-// from a map literal.
-func headerValue(h http.Header, name string) string {
-	v, _ := lookupHeader(h, name)
-	return v
-}
-
 func lookupHeader(h http.Header, name string) (string, bool) {
-	if v := h.Get(name); v != "" {
-		return strings.TrimSpace(v), true
+	if vs, ok := h[name]; ok && len(vs) > 0 {
+		if vs[0] != "" {
+			return strings.TrimSpace(vs[0]), true
+		}
+		return "", true
 	}
 	present := false
 	for k, vs := range h {
@@ -335,15 +330,61 @@ type signatureHeaders struct {
 	raw, rawPrev, v2, v2Prev, simple, simplePrev string
 }
 
-func readSignatures(h http.Header) signatureHeaders {
-	return signatureHeaders{
-		raw:        headerValue(h, headerSignature),
-		rawPrev:    headerValue(h, headerSignaturePrevious),
-		v2:         headerValue(h, headerSignatureV2),
-		v2Prev:     headerValue(h, headerSignatureV2Previous),
-		simple:     headerValue(h, headerSignatureSimple),
-		simplePrev: headerValue(h, headerSignatureSimplePrevious),
+func firstTrimmed(vs []string) string {
+	if len(vs) == 0 || vs[0] == "" {
+		return ""
 	}
+	return strings.TrimSpace(vs[0])
+}
+
+func readSignatures(h http.Header) signatureHeaders {
+	var out signatureHeaders
+	if len(h) == 0 {
+		return out
+	}
+	// Prefer canonical keys first for determinism, then fill any remaining
+	// slots from non-canonical map literals in a single pass.
+	out.raw = firstTrimmed(h[headerSignature])
+	out.rawPrev = firstTrimmed(h[headerSignaturePrevious])
+	out.v2 = firstTrimmed(h[headerSignatureV2])
+	out.v2Prev = firstTrimmed(h[headerSignatureV2Previous])
+	out.simple = firstTrimmed(h[headerSignatureSimple])
+	out.simplePrev = firstTrimmed(h[headerSignatureSimplePrevious])
+	for k, vs := range h {
+		if len(vs) == 0 || vs[0] == "" || len(k) < len(headerSignature) || (k[0] != 'X' && k[0] != 'x') {
+			continue
+		}
+		switch {
+		case out.raw == "" && len(k) == len(headerSignature) && strings.EqualFold(k, headerSignature):
+			out.raw = strings.TrimSpace(vs[0])
+		case out.v2 == "" && len(k) == len(headerSignatureV2) && strings.EqualFold(k, headerSignatureV2):
+			out.v2 = strings.TrimSpace(vs[0])
+		case out.simple == "" && len(k) == len(headerSignatureSimple) && strings.EqualFold(k, headerSignatureSimple):
+			out.simple = strings.TrimSpace(vs[0])
+		case out.rawPrev == "" && len(k) == len(headerSignaturePrevious) && strings.EqualFold(k, headerSignaturePrevious):
+			out.rawPrev = strings.TrimSpace(vs[0])
+		case out.v2Prev == "" && len(k) == len(headerSignatureV2Previous) && strings.EqualFold(k, headerSignatureV2Previous):
+			out.v2Prev = strings.TrimSpace(vs[0])
+		case out.simplePrev == "" && len(k) == len(headerSignatureSimplePrevious) && strings.EqualFold(k, headerSignatureSimplePrevious):
+			out.simplePrev = strings.TrimSpace(vs[0])
+		}
+	}
+	return out
+}
+
+func (c *config) matchesAny(msg []byte, sigs [][sha256.Size]byte) bool {
+	if len(sigs) == 0 {
+		return false
+	}
+	if matchesSecret(c.primary, msg, sigs) {
+		return true
+	}
+	for _, secret := range c.extra {
+		if matchesSecret(secret, msg, sigs) {
+			return true
+		}
+	}
+	return false
 }
 
 // checkSignatures returns whether a full-body signature matched (true) or
@@ -359,33 +400,21 @@ func checkSignatures(cfg *config, header http.Header, raw []byte, c *canonicalBo
 	}
 
 	var storage [2][sha256.Size]byte
-	var rawSigs [][sha256.Size]byte
 	if raw != nil {
-		rawSigs = decodeSignatures(storage[:0], h.raw, h.rawPrev)
-	}
-	for _, secret := range cfg.secrets {
-		if matches([]byte(secret), raw, rawSigs) {
+		if rawSigs := decodeSignatures(storage[:0], h.raw, h.rawPrev); cfg.matchesAny(raw, rawSigs) {
 			return true, nil
 		}
 	}
 	if v2Sigs := decodeSignatures(storage[:0], h.v2, h.v2Prev); len(v2Sigs) > 0 {
-		if canonical := c.bytes(); canonical != nil {
-			for _, secret := range cfg.secrets {
-				if matches([]byte(secret), canonical, v2Sigs) {
-					return true, nil
-				}
-			}
+		if canonical := c.bytes(); canonical != nil && cfg.matchesAny(canonical, v2Sigs) {
+			return true, nil
 		}
 	}
 
 	if cfg.allowSimple {
 		if simpleSigs := decodeSignatures(storage[:0], h.simple, h.simplePrev); len(simpleSigs) > 0 {
-			if msg, ok := simpleMessage(c.body, ts); ok {
-				for _, secret := range cfg.secrets {
-					if matches([]byte(secret), msg, simpleSigs) {
-						return false, nil
-					}
-				}
+			if msg, ok := simpleMessage(c.body, ts); ok && cfg.matchesAny(msg, simpleSigs) {
+				return false, nil
 			}
 		}
 	}
@@ -404,27 +433,47 @@ func checkSignatures(cfg *config, header http.Header, raw []byte, c *canonicalBo
 // values among vs and ignores the others, which can never match.
 func decodeSignatures(out [][sha256.Size]byte, vs ...string) [][sha256.Size]byte {
 	for _, v := range vs {
-		if !isLowerHex64(v) {
-			continue
+		if digest, ok := decodeLowerHex64(v); ok {
+			out = append(out, digest)
 		}
-		var digest [sha256.Size]byte
-		_, _ = hex.Decode(digest[:], []byte(v)) // validated by isLowerHex64
-		out = append(out, digest)
 	}
 	return out
 }
 
-func isLowerHex64(s string) bool {
+func decodeLowerHex64(s string) ([sha256.Size]byte, bool) {
+	var digest [sha256.Size]byte
 	if len(s) != 2*sha256.Size {
-		return false
+		return digest, false
 	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if !isDigit(c) && (c < 'a' || c > 'f') {
-			return false
+	for i := 0; i < sha256.Size; i++ {
+		hi, ok1 := lowerHexNibble(s[2*i])
+		lo, ok2 := lowerHexNibble(s[2*i+1])
+		if !ok1 || !ok2 {
+			return digest, false
 		}
+		digest[i] = (hi << 4) | lo
 	}
-	return true
+	return digest, true
+}
+
+func lowerHexNibble(c byte) (byte, bool) {
+	switch {
+	case '0' <= c && c <= '9':
+		return c - '0', true
+	case 'a' <= c && c <= 'f':
+		return c - 'a' + 10, true
+	default:
+		return 0, false
+	}
+}
+
+func matchesSecret(secret string, msg []byte, sigs [][sha256.Size]byte) bool {
+	if len(secret) <= 64 {
+		var keyBuf [64]byte
+		n := copy(keyBuf[:], secret)
+		return matches(keyBuf[:n], msg, sigs)
+	}
+	return matches([]byte(secret), msg, sigs)
 }
 
 // matches reports whether HMAC-SHA256(key, msg) equals one of sigs, comparing
@@ -435,7 +484,8 @@ func matches(key, msg []byte, sigs [][sha256.Size]byte) bool {
 	}
 	mac := hmac.New(sha256.New, key)
 	mac.Write(msg)
-	sum := mac.Sum(nil)
+	var sumBuf [sha256.Size]byte
+	sum := mac.Sum(sumBuf[:0])
 	ok := false
 	for i := range sigs {
 		if hmac.Equal(sum, sigs[i][:]) {
