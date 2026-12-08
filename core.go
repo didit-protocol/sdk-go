@@ -15,6 +15,7 @@ import (
 	"net/http/httptrace"
 	"net/url"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
