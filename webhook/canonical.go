@@ -95,11 +95,30 @@ func canonicalJSON(v any, limit int) ([]byte, error) {
 // than the input. Nothing is kept, so this costs time in proportion to the
 // size of v.
 func measureJSON(v any) (int, error) {
-	e := encoder{measure: true}
+	var stack [64]byte
+	e := encoder{buf: stack[:0], measure: true}
 	if err := e.value(v, 0); err != nil {
 		return 0, err
 	}
 	return e.n + len(e.buf), nil
+}
+
+// measuredStringLen returns the byte length appendString writes for s.
+func measuredStringLen(s string) int {
+	n := len(s) + 2 // quotes
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 0x20 && c != '"' && c != '\\' {
+			continue
+		}
+		switch c {
+		case '"', '\\', '\n', '\r', '\t', '\b', '\f':
+			n++
+		default:
+			n += 5 // \u00XX
+		}
+	}
+	return n
 }
 
 type encoder struct {
@@ -130,7 +149,11 @@ func (e *encoder) value(v any, depth int) error {
 		if !utf8.ValidString(v) {
 			return errors.New("string is not valid UTF-8")
 		}
-		e.buf = appendString(e.buf, v)
+		if e.measure {
+			e.n += measuredStringLen(v)
+		} else {
+			e.buf = appendString(e.buf, v)
+		}
 	case json.Number:
 		return e.number(string(v))
 	case float64:
@@ -158,6 +181,24 @@ func (e *encoder) value(v any, depth int) error {
 	case uint64:
 		e.buf = strconv.AppendUint(e.buf, v, 10)
 	case map[string]any:
+		if e.measure {
+			e.n += 2 // '{' and '}'
+			first := true
+			for k, val := range v {
+				if !utf8.ValidString(k) {
+					return errors.New("object key is not valid UTF-8")
+				}
+				if !first {
+					e.n++ // ','
+				}
+				first = false
+				e.n += measuredStringLen(k) + 1 // key + ':'
+				if err := e.value(val, depth+1); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
 		keys := make([]string, 0, len(v))
 		for k := range v {
 			if !utf8.ValidString(k) {
@@ -254,7 +295,8 @@ func appendIntegral(b []byte, f float64) []byte {
 // [-4, 16) (with ".0" for integral values) and in scientific notation
 // otherwise, written like 1e-05 or 1.5e+16.
 func appendPyRepr(b []byte, f float64) []byte {
-	sci := strconv.AppendFloat(nil, f, 'e', -1, 64)
+	var tmp [32]byte
+	sci := strconv.AppendFloat(tmp[:0], f, 'e', -1, 64)
 	i := bytes.IndexByte(sci, 'e')
 	exp, _ := strconv.Atoi(string(sci[i+1:]))
 	if exp < -4 || exp >= 16 {

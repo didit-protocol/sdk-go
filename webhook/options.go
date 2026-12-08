@@ -63,27 +63,26 @@ func WithClock(now func() time.Time) Option {
 	return func(c *config) { c.now = now }
 }
 
-func newConfig(secret string, opts []Option) (*config, error) {
-	c := &config{tolerance: DefaultTolerance}
+func newConfig(secret string, opts []Option) (config, error) {
+	c := config{primary: secret, tolerance: DefaultTolerance}
 	for _, opt := range opts {
 		if opt != nil {
-			opt(c)
+			opt(&c)
 		}
 	}
 	if secret == "" {
-		return nil, &didit.ConfigurationError{Message: "webhook secret is empty"}
+		return config{}, &didit.ConfigurationError{Message: "webhook secret is empty"}
 	}
 	for i, s := range c.extra {
 		if s == "" {
-			return nil, &didit.ConfigurationError{Message: fmt.Sprintf("webhook secret %d passed to WithSecrets is empty", i+1)}
+			return config{}, &didit.ConfigurationError{Message: fmt.Sprintf("webhook secret %d passed to WithSecrets is empty", i+1)}
 		}
 	}
 	if c.tolerance < 0 {
-		return nil, &didit.ConfigurationError{Message: "webhook timestamp tolerance is negative"}
+		return config{}, &didit.ConfigurationError{Message: "webhook timestamp tolerance is negative"}
 	}
 	if c.now == nil {
 		c.now = time.Now
 	}
-	c.secrets = append([]string{secret}, c.extra...)
 	return c, nil
 }
