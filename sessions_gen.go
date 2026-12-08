@@ -7488,11 +7488,11 @@ type SessionDecisionPhoneVerificationsLifecycleDetails struct {
 	Status string `json:"status"`
 
 	// Send events: why the send was blocked (`invalid_phone_number`,
-	// `repeated_attempts`, `suspicious`, `spam`, `unknown`), `null` otherwise.
-	// Delivery events on `PHONE_DELIVERY_UNDELIVERABLE`: `expired`, `rejected`,
-	// `unreachable`, `blocked` or `unknown` for a message, and
-	// `unreachable_number`, `no_answer`, `busy` or `undeliverable` for a call - a
-	// fixed customer-safe word, never the provider's status or error code.
+	// `repeated_attempts`, `suspicious`, `spam`, `blocked_by_list`, `unknown`),
+	// `null` otherwise. Delivery events on `PHONE_DELIVERY_UNDELIVERABLE`:
+	// `expired`, `rejected`, `unreachable`, `blocked` or `unknown` for a message,
+	// and `unreachable_number`, `no_answer`, `busy` or `undeliverable` for a call -
+	// a fixed customer-safe word, never the provider's status or error code.
 	Reason        string `json:"reason"`
 	Channel       string `json:"channel"`
 	ActualChannel string `json:"actual_channel"`
