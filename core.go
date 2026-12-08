@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"math/rand/v2"
 	"net"
 	"net/http"
@@ -116,7 +117,7 @@ func (c *Client) do(ctx context.Context, r *apiRequest, dst any, opts []option.R
 		return nil, err
 	}
 
-	header := http.Header{}
+	header := make(http.Header, 5)
 	header.Set("User-Agent", userAgent)
 	header.Set("X-Didit-Client", "go/"+version.Version)
 	accept := r.accept
@@ -219,32 +220,42 @@ func buildURL(cfg *requestconfig.Config, base *url.URL, r *apiRequest) (*url.URL
 	if r.rawURL != nil {
 		return r.rawURL, nil
 	}
-	values := map[string]string{}
-	if r.appScope {
-		if cfg.OrganizationID == "" || cfg.ApplicationID == "" {
-			return nil, &ConfigurationError{Message: "this operation is scoped to an application: pass option.WithOrganizationID and option.WithApplicationID or set DIDIT_ORGANIZATION_ID and DIDIT_APPLICATION_ID"}
+	var path, rawPath string
+	if !r.appScope && len(r.pathParams) == 0 && strings.IndexByte(r.path, '{') < 0 {
+		path, rawPath = r.path, r.path
+	} else {
+		values := make(map[string]string, len(r.pathParams)/2+2)
+		if r.appScope {
+			if cfg.OrganizationID == "" || cfg.ApplicationID == "" {
+				return nil, &ConfigurationError{Message: "this operation is scoped to an application: pass option.WithOrganizationID and option.WithApplicationID or set DIDIT_ORGANIZATION_ID and DIDIT_APPLICATION_ID"}
+			}
+			values["organization_id"] = cfg.OrganizationID
+			values["application_id"] = cfg.ApplicationID
 		}
-		values["organization_id"] = cfg.OrganizationID
-		values["application_id"] = cfg.ApplicationID
-	}
-	for i := 0; i+1 < len(r.pathParams); i += 2 {
-		values[r.pathParams[i]] = r.pathParams[i+1]
-	}
-	path, rawPath, err := expandPath(r.path, values)
-	if err != nil {
-		return nil, err
+		for i := 0; i+1 < len(r.pathParams); i += 2 {
+			values[r.pathParams[i]] = r.pathParams[i+1]
+		}
+		var err error
+		path, rawPath, err = expandPath(r.path, values)
+		if err != nil {
+			return nil, err
+		}
 	}
 	u := *base
 	u.Path = base.Path + path
 	u.RawPath = base.EscapedPath() + rawPath
-	q := url.Values{}
-	if r.params != nil {
-		encodeQuery(r.params, q)
+	if r.params != nil || len(cfg.Query) > 0 {
+		q := url.Values{}
+		if r.params != nil {
+			encodeQuery(r.params, q)
+		}
+		for name, vs := range cfg.Query {
+			q[name] = vs
+		}
+		if len(q) > 0 {
+			u.RawQuery = q.Encode()
+		}
 	}
-	for name, vs := range cfg.Query {
-		q[name] = vs
-	}
-	u.RawQuery = q.Encode()
 	return &u, nil
 }
 
@@ -437,18 +448,27 @@ func (c *Client) attempt(ctx context.Context, cfg *requestconfig.Config, hc *htt
 	return resp, retryable, NewAPIStatusError(statusErr)
 }
 
-// redactKey replaces the API key in a response body that echoes it.
+// redactKey replaces the API key or account token in a response body that
+// echoes either credential.
 func redactKey(cfg *requestconfig.Config, data []byte) []byte {
-	if cfg.APIKey == "" || !bytes.Contains(data, []byte(cfg.APIKey)) {
-		return data
+	if cfg.APIKey != "" {
+		if needle := []byte(cfg.APIKey); bytes.Contains(data, needle) {
+			data = bytes.ReplaceAll(data, needle, []byte("[redacted]"))
+		}
 	}
-	return bytes.ReplaceAll(data, []byte(cfg.APIKey), []byte("[redacted]"))
+	if cfg.AccountToken != "" {
+		if needle := []byte(cfg.AccountToken); bytes.Contains(data, needle) {
+			data = bytes.ReplaceAll(data, needle, []byte("[redacted]"))
+		}
+	}
+	return data
 }
 
 // errorResponse copies resp for an error value. Errors get logged, and the
-// API key never appears in one (docs/DESIGN.md section 6): the copy's body
-// reads data, its request's X-Api-Key is redacted, and the response of a
-// redirect, which leads back to the original request, is dropped.
+// API key and account token never appear in one (docs/DESIGN.md section 6):
+// the copy's body reads data, its request's X-Api-Key and Authorization
+// headers are redacted, and the response of a redirect, which leads back to
+// the original request, is dropped.
 func errorResponse(resp *http.Response, data []byte) *http.Response {
 	copied := *resp
 	copied.Body = io.NopCloser(bytes.NewReader(data))
@@ -456,6 +476,9 @@ func errorResponse(resp *http.Response, data []byte) *http.Response {
 		req := resp.Request.Clone(context.Background())
 		if req.Header.Get("X-Api-Key") != "" {
 			req.Header.Set("X-Api-Key", "[redacted]")
+		}
+		if req.Header.Get("Authorization") != "" {
+			req.Header.Set("Authorization", "Bearer [redacted]")
 		}
 		req.Response = nil
 		copied.Request = req
@@ -552,6 +575,9 @@ func retryDelay(attempt int, resp *http.Response) time.Duration {
 }
 
 func backoffCeiling(attempt int) time.Duration {
+	if attempt <= 0 {
+		return initialRetryDelay
+	}
 	if attempt >= 4 {
 		return maxRetryDelay
 	}
@@ -566,7 +592,7 @@ func parseRetryAfter(value string, now time.Time) (time.Duration, bool) {
 	}
 	var d time.Duration
 	if secs, err := strconv.ParseFloat(value, 64); err == nil {
-		if secs < 0 || secs != secs {
+		if secs < 0 || math.IsNaN(secs) || math.IsInf(secs, 0) {
 			return 0, false
 		}
 		if secs > maxRetryAfter.Seconds() {
