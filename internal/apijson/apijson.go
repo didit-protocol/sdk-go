@@ -45,22 +45,52 @@ type Metadata struct {
 }
 
 type fieldInfo struct {
-	index   int
-	name    string
-	jsonKey []byte
+	index        int
+	name         string
+	jsonKeyColon []byte
+	omittable    bool
+	directEncode bool
+	directDecode bool
 }
 
-var fieldCache sync.Map // reflect.Type -> []fieldInfo
+type cachedFields struct {
+	list   []fieldInfo
+	byName map[string]fieldInfo
+}
 
-func fields(t reflect.Type, tag string) []fieldInfo {
+var (
+	omittableType       = reflect.TypeOf((*Omittable)(nil)).Elem()
+	jsonMarshalerType   = reflect.TypeOf((*json.Marshaler)(nil)).Elem()
+	textMarshalerType   = reflect.TypeOf((*encoding.TextMarshaler)(nil)).Elem()
+	jsonUnmarshalerType = reflect.TypeOf((*json.Unmarshaler)(nil)).Elem()
+	textUnmarshalerType = reflect.TypeOf((*encoding.TextUnmarshaler)(nil)).Elem()
+)
+
+func isScalarKind(k reflect.Kind) bool {
+	switch k {
+	case reflect.String, reflect.Bool,
+		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
+		reflect.Float32, reflect.Float64:
+		return true
+	}
+	return false
+}
+
+var fieldCache sync.Map // struct{t reflect.Type; tag string} -> *cachedFields
+
+func structFields(t reflect.Type, tag string) *cachedFields {
 	key := struct {
 		t   reflect.Type
 		tag string
 	}{t, tag}
 	if cached, ok := fieldCache.Load(key); ok {
-		return cached.([]fieldInfo)
+		return cached.(*cachedFields)
 	}
-	var out []fieldInfo
+	cf := &cachedFields{}
+	if tag == "json" {
+		cf.byName = make(map[string]fieldInfo)
+	}
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
 		if !f.IsExported() {
@@ -72,22 +102,104 @@ func fields(t reflect.Type, tag string) []fieldInfo {
 		}
 		info := fieldInfo{index: i, name: name}
 		if tag == "json" {
-			info.jsonKey, _ = Marshal(name) // strings always encode
+			keyBytes, _ := Marshal(name) // strings always encode
+			info.jsonKeyColon = append(keyBytes, ':')
+			info.omittable = f.Type.Implements(omittableType)
+			if isScalarKind(f.Type.Kind()) {
+				ptr := reflect.PointerTo(f.Type)
+				info.directEncode = !f.Type.Implements(jsonMarshalerType) && !ptr.Implements(jsonMarshalerType) &&
+					!f.Type.Implements(textMarshalerType) && !ptr.Implements(textMarshalerType)
+				info.directDecode = !ptr.Implements(jsonUnmarshalerType) && !ptr.Implements(textUnmarshalerType)
+			}
+			cf.byName[name] = info
 		}
-		out = append(out, info)
+		cf.list = append(cf.list, info)
 	}
-	fieldCache.Store(key, out)
-	return out
+	fieldCache.Store(key, cf)
+	return cf
 }
 
 // Fields returns the exported struct fields of t carrying tag, in order, as
 // (field index, tag name) pairs.
 func Fields(t reflect.Type, tag string) (indexes []int, names []string) {
-	for _, f := range fields(t, tag) {
-		indexes = append(indexes, f.index)
-		names = append(names, f.name)
+	list := structFields(t, tag).list
+	indexes = make([]int, len(list))
+	names = make([]string, len(list))
+	for i, f := range list {
+		indexes[i] = f.index
+		names[i] = f.name
 	}
 	return indexes, names
+}
+
+func isSimpleASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < 0x20 || c >= 0x80 || c == '"' || c == '\\' {
+			return false
+		}
+	}
+	return true
+}
+
+func isSimpleASCIIBytes(b []byte) bool {
+	for _, c := range b {
+		if c < 0x20 || c >= 0x80 || c == '"' || c == '\\' {
+			return false
+		}
+	}
+	return true
+}
+
+func appendDirectScalar(buf []byte, fv reflect.Value) ([]byte, bool) {
+	switch fv.Kind() {
+	case reflect.String:
+		s := fv.String()
+		if !isSimpleASCII(s) {
+			return buf, false
+		}
+		buf = append(buf, '"')
+		buf = append(buf, s...)
+		return append(buf, '"'), true
+	case reflect.Bool:
+		return strconv.AppendBool(buf, fv.Bool()), true
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return strconv.AppendInt(buf, fv.Int(), 10), true
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return strconv.AppendUint(buf, fv.Uint(), 10), true
+	case reflect.Float32:
+		f := fv.Float()
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return buf, false
+		}
+		return appendJSONFloat(buf, f, 32), true
+	case reflect.Float64:
+		f := fv.Float()
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return buf, false
+		}
+		return appendJSONFloat(buf, f, 64), true
+	}
+	return buf, false
+}
+
+// appendJSONFloat matches encoding/json's floatEncoder formatting.
+func appendJSONFloat(b []byte, f float64, bits int) []byte {
+	abs := math.Abs(f)
+	fmtByte := byte('f')
+	if abs != 0 && (bits == 64 && (abs < 1e-6 || abs >= 1e21) || bits == 32 && (float32(abs) < 1e-6 || float32(abs) >= 1e21)) {
+		fmtByte = 'e'
+	}
+	b = strconv.AppendFloat(b, f, fmtByte, -1, bits)
+	if fmtByte == 'e' {
+		// clean up e-09 to e-9 (matching encoding/json)
+		n := len(b)
+		if n >= 4 && b[n-4] == 'e' && b[n-3] == '-' && b[n-2] == '0' {
+			b[n-2] = b[n-1]
+			b = b[:n-1]
+		}
+	}
+	return b
 }
 
 // MarshalObject encodes the json-tagged fields of the struct v, in field
@@ -101,34 +213,70 @@ func MarshalObject(v any) ([]byte, error) {
 		}
 		rv = rv.Elem()
 	}
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	buf.WriteByte('{')
+	list := structFields(rv.Type(), "json").list
+	out := make([]byte, 0, 64)
+	out = append(out, '{')
+	var encBuf bytes.Buffer
+	var enc *json.Encoder
 	first := true
-	for _, f := range fields(rv.Type(), "json") {
+	for _, f := range list {
 		fv := rv.Field(f.index)
-		if o, ok := fv.Interface().(Omittable); ok && o.IsOmitted() {
-			continue
+		if f.omittable {
+			if o, ok := fv.Interface().(Omittable); ok && o.IsOmitted() {
+				continue
+			}
 		}
 		if !first {
-			buf.WriteByte(',')
+			out = append(out, ',')
 		}
 		first = false
-		buf.Write(f.jsonKey)
-		buf.WriteByte(':')
+		out = append(out, f.jsonKeyColon...)
+		if f.directEncode {
+			if next, ok := appendDirectScalar(out, fv); ok {
+				out = next
+				continue
+			}
+		}
+		if enc == nil {
+			enc = json.NewEncoder(&encBuf)
+			enc.SetEscapeHTML(false)
+		} else {
+			encBuf.Reset()
+		}
 		if err := enc.Encode(fv.Interface()); err != nil {
 			return nil, err
 		}
-		buf.Truncate(buf.Len() - 1) // discard the encoder newline
+		b := encBuf.Bytes()
+		if len(b) > 0 && b[len(b)-1] == '\n' {
+			b = b[:len(b)-1]
+		}
+		out = append(out, b...)
 	}
-	buf.WriteByte('}')
-	return buf.Bytes(), nil
+	out = append(out, '}')
+	return out, nil
 }
 
 // Marshal is json.Marshal without HTML escaping and without the trailing
 // newline.
 func Marshal(v any) ([]byte, error) {
+	switch x := v.(type) {
+	case string:
+		if isSimpleASCII(x) {
+			b := make([]byte, 0, len(x)+2)
+			b = append(b, '"')
+			b = append(b, x...)
+			return append(b, '"'), nil
+		}
+	case bool:
+		if x {
+			return []byte("true"), nil
+		}
+		return []byte("false"), nil
+	case int:
+		return strconv.AppendInt(make([]byte, 0, 20), int64(x), 10), nil
+	case int64:
+		return strconv.AppendInt(make([]byte, 0, 20), x, 10), nil
+	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
@@ -158,21 +306,22 @@ func UnmarshalObject(data []byte, dst any) (Metadata, error) {
 		return meta, err
 	}
 	rv := reflect.ValueOf(dst).Elem()
-	meta.Fields = make(map[string]FieldState)
-	for _, f := range fields(rv.Type(), "json") {
-		raw, ok := obj[f.name]
+	cf := structFields(rv.Type(), "json")
+	meta.Fields = make(map[string]FieldState, len(obj))
+	for name, raw := range obj {
+		f, ok := cf.byName[name]
 		if !ok {
 			continue
 		}
-		delete(obj, f.name)
+		delete(obj, name)
 		if isNull(raw) {
-			meta.Fields[f.name] = FieldNull
+			meta.Fields[name] = FieldNull
 			continue
 		}
-		if decodeValue(raw, rv.Field(f.index)) {
-			meta.Fields[f.name] = FieldPresent
+		if decodeValue(raw, rv.Field(f.index), f.directDecode) {
+			meta.Fields[name] = FieldPresent
 		} else {
-			meta.Fields[f.name] = FieldInvalid
+			meta.Fields[name] = FieldInvalid
 		}
 	}
 	if len(obj) > 0 {
@@ -182,7 +331,14 @@ func UnmarshalObject(data []byte, dst any) (Metadata, error) {
 }
 
 func isNull(raw json.RawMessage) bool {
-	return string(bytes.TrimSpace(raw)) == "null"
+	if len(raw) == 4 && raw[0] == 'n' && raw[1] == 'u' && raw[2] == 'l' && raw[3] == 'l' {
+		return true
+	}
+	if len(raw) > 4 && (raw[0] <= ' ' || raw[len(raw)-1] <= ' ') {
+		trimmed := bytes.TrimSpace(raw)
+		return len(trimmed) == 4 && trimmed[0] == 'n' && trimmed[1] == 'u' && trimmed[2] == 'l' && trimmed[3] == 'l'
+	}
+	return false
 }
 
 var timeType = reflect.TypeOf(time.Time{})
@@ -190,20 +346,50 @@ var timeType = reflect.TypeOf(time.Time{})
 // decodeValue decodes raw into v, coercing near misses (a number sent as a
 // string, a date-time without a time zone, ...). It reports whether the value
 // could be decoded; on failure v is left at its zero value.
-func decodeValue(raw json.RawMessage, v reflect.Value) bool {
-	dst := v.Addr().Interface()
-	// RawMessage already passed JSON validation. A plain bool needs no decoder.
-	if b, ok := dst.(*bool); ok {
-		switch string(raw) {
-		case "true":
-			*b = true
-			return true
-		case "false":
-			*b = false
-			return true
+func decodeValue(raw json.RawMessage, v reflect.Value, direct bool) bool {
+	if direct && len(raw) > 0 {
+		if raw[0] <= ' ' || raw[len(raw)-1] <= ' ' {
+			raw = bytes.TrimSpace(raw)
+		}
+		switch v.Kind() {
+		case reflect.String:
+			if len(raw) >= 2 && raw[0] == '"' && raw[len(raw)-1] == '"' && isSimpleASCIIBytes(raw[1:len(raw)-1]) {
+				v.SetString(string(raw[1 : len(raw)-1]))
+				return true
+			}
+		case reflect.Bool:
+			if len(raw) == 4 && raw[0] == 't' && raw[1] == 'r' && raw[2] == 'u' && raw[3] == 'e' {
+				v.SetBool(true)
+				return true
+			}
+			if len(raw) == 5 && raw[0] == 'f' && raw[1] == 'a' && raw[2] == 'l' && raw[3] == 's' && raw[4] == 'e' {
+				v.SetBool(false)
+				return true
+			}
+		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+			if raw[0] == '-' || (raw[0] >= '0' && raw[0] <= '9') {
+				if n, err := strconv.ParseInt(string(raw), 10, 64); err == nil && !v.OverflowInt(n) {
+					v.SetInt(n)
+					return true
+				}
+			}
+		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+			if raw[0] >= '0' && raw[0] <= '9' {
+				if n, err := strconv.ParseUint(string(raw), 10, 64); err == nil && !v.OverflowUint(n) {
+					v.SetUint(n)
+					return true
+				}
+			}
+		case reflect.Float32, reflect.Float64:
+			if raw[0] == '-' || (raw[0] >= '0' && raw[0] <= '9') {
+				if f, err := strconv.ParseFloat(string(raw), 64); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) && !v.OverflowFloat(f) {
+					v.SetFloat(f)
+					return true
+				}
+			}
 		}
 	}
-	if err := json.Unmarshal(raw, dst); err == nil {
+	if err := json.Unmarshal(raw, v.Addr().Interface()); err == nil {
 		return true
 	}
 	v.Set(reflect.Zero(v.Type()))
@@ -226,7 +412,7 @@ func decodeValue(raw json.RawMessage, v reflect.Value) bool {
 		out := reflect.MakeSlice(v.Type(), len(items), len(items))
 		for i, item := range items {
 			if !isNull(item) {
-				decodeValue(item, out.Index(i))
+				decodeValue(item, out.Index(i), false)
 			}
 		}
 		v.Set(out)
@@ -240,7 +426,7 @@ func decodeValue(raw json.RawMessage, v reflect.Value) bool {
 		for key, item := range items {
 			elem := reflect.New(v.Type().Elem()).Elem()
 			if !isNull(item) {
-				decodeValue(item, elem)
+				decodeValue(item, elem, false)
 			}
 			out.SetMapIndex(reflect.ValueOf(key).Convert(v.Type().Key()), elem)
 		}
