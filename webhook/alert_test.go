@@ -341,8 +341,9 @@ func TestVerifyAlertConfiguration(t *testing.T) {
 func TestVerifyAlertSecretsAndHeaders(t *testing.T) {
 	body := alertExamples(t)[webhook.AlertTypeTest]
 	h := alertHeaders(body, alertTimestamp, otherTestSecret)
-	if _, err := webhook.VerifyAlert(body, h, testSecret, testNow, webhook.WithSecrets(otherTestSecret)); err != nil {
-		t.Fatalf("second secret: %v", err)
+	if _, err := webhook.VerifyAlert(body, h, testSecret, testNow,
+		webhook.WithSecrets("whsec_test_unused_before", otherTestSecret, "whsec_test_unused_after")); err != nil {
+		t.Fatalf("matching additional secret among non-matching secrets: %v", err)
 	}
 	// Header names as a map literal, not in canonical form.
 	good := alertHeaders(body, alertTimestamp, testSecret)
@@ -350,7 +351,7 @@ func TestVerifyAlertSecretsAndHeaders(t *testing.T) {
 		"x-timestamp":    {alertTimestamp},
 		"x-signature-v2": {good.Get("X-Signature-V2")},
 	}
-	if _, err := webhook.VerifyAlert(body, lower, testSecret, testNow); err != nil {
+	if _, err := webhook.VerifyAlert(body, lower, testSecret, testNow, webhook.WithSecrets(otherTestSecret)); err != nil {
 		t.Fatalf("lowercase headers: %v", err)
 	}
 	// Values are used as received, whatever the name's case: padding is
