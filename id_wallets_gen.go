@@ -186,6 +186,14 @@ func (r *IDWalletsService) StartBuypass(ctx context.Context, params IDWalletsSta
 // outcome with GET /v3/id-verification/wallets/verifications/{request_id}/ or
 // from the webhook, never from the URL. Sandbox applications get a
 // deterministic simulation (simulated: true) that never contacts the provider.
+// The sign-in requests the details of the ConnectID use case set for your
+// application: given, middle and family names and date of birth (essential),
+// residential address, phone number and email address (the user may decline
+// these), and for existing customer verification a verified bank account. The
+// shared claims are returned in wallet_verification.attributes as ConnectID
+// signs them: the address as an object, the bank account in
+// verified_claims.claims.beneficiary_account_au (account_bsb, account_number,
+// beneficiary_name).
 //
 //	POST /v3/id-verification/wallets/connectid/
 func (r *IDWalletsService) StartConnectid(ctx context.Context, params IDWalletsStartConnectidParams, opts ...option.RequestOption) (*DigitalIDWalletAPIWalletVerificationResponse, error) {
