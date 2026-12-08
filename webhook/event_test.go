@@ -931,3 +931,63 @@ func TestBankPayloadsMatchContract(t *testing.T) {
 		t.Errorf("contract has %d bank.* webhooks, the test %d", seen, len(deliveries))
 	}
 }
+
+func TestWalletAlertTriggered(t *testing.T) {
+	const alertID = "aaaaaaaa-0000-4000-8000-000000000001"
+	const addressID = "bbbbbbbb-0000-4000-8000-000000000001"
+	const transactionID = "cccccccc-0000-4000-8000-000000000001"
+	const wallet = "0x1111111111111111111111111111111111111111"
+	payload := with(envelope("wallet.alert.triggered"),
+		"alert_id", alertID, "alert_event", "opened", "alert_status", "OPEN",
+		"alert_code", "SANCTIONS_EXPOSURE", "alert_title", "Sanctions exposure",
+		"risk_score", 92, "severity", "CRITICAL", "sanctions_hit", true,
+		"triggered_at", "2026-12-03T09:00:00.123456+00:00",
+		"screened_address_id", addressID, "wallet_address", wallet, "blockchain", "BASE",
+		"dominant_risk_category", "sanctions", "ongoing_monitoring", true,
+		"screening_source", "TRANSACTION", "transaction_id", transactionID)
+	body, headers := signedBody(t, payload, testSecret)
+	raw := mustVerify(t, body, headers, testSecret, testNow)
+	parsed, err := webhook.VerifyParsed(decodeUseNumber(t, body), headers, testSecret, testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range []webhook.Event{raw, parsed} {
+		checkEnvelope(t, ev, webhook.TypeWalletAlertTriggered)
+		e, ok := ev.(*webhook.WalletAlertTriggeredEvent)
+		if !ok || !e.Authenticated() {
+			t.Fatalf("expected verified wallet alert, got %T", ev)
+		}
+		if e.AlertID != alertID || e.AlertEvent != webhook.WalletAlertEventOpened ||
+			e.AlertStatus != webhook.WalletAlertStatusOpen || e.AlertCode != webhook.WalletAlertCodeSanctionsExposure ||
+			e.AlertTitle != "Sanctions exposure" || e.RiskScore != 92 || e.Severity != webhook.TransactionSeverityCritical ||
+			!e.SanctionsHit || !e.TriggeredAt.Equal(time.Date(2026, 12, 3, 9, 0, 0, 123456000, time.UTC)) ||
+			e.ScreenedAddressID != addressID || e.WalletAddress != wallet || e.Blockchain != "BASE" ||
+			e.DominantRiskCategory != "sanctions" || !e.OngoingMonitoring ||
+			e.ScreeningSource != webhook.WalletScreeningSourceTransaction || e.TransactionID != transactionID {
+			t.Fatalf("wallet alert fields = %+v", e)
+		}
+	}
+	t.Run("tampered score", func(t *testing.T) {
+		changed, _ := signedBody(t, with(payload, "risk_score", 1), testSecret)
+		_, err := webhook.Verify(changed, headers, testSecret, testNow)
+		wantReason(t, err, didit.WebhookReasonInvalidSignature)
+	})
+	t.Run("future values and malformed score", func(t *testing.T) {
+		ev := verifyPayload(t, with(payload, "triggered_at", nil, "dominant_risk_category", nil,
+			"transaction_id", nil, "risk_score", false, "severity", "S", "alert_event", "E",
+			"alert_status", "A", "alert_code", "C", "screening_source", "X"))
+		e := ev.(*webhook.WalletAlertTriggeredEvent)
+		if !e.TriggeredAt.IsZero() || e.DominantRiskCategory != "" || e.TransactionID != "" ||
+			e.RiskScore != 0 || e.Severity != "S" || e.AlertEvent != "E" || e.AlertStatus != "A" ||
+			e.AlertCode != "C" || e.ScreeningSource != "X" {
+			t.Fatalf("wallet alert fields = %+v", e)
+		}
+	})
+	t.Run("unknown wallet event", func(t *testing.T) {
+		ev := verifyPayload(t, with(payload, "webhook_type", "wallet.alert.future"))
+		e, ok := ev.(*webhook.UnknownEvent)
+		if !ok || e.Type() != "wallet.alert.future" || e.Payload["alert_id"] != alertID {
+			t.Fatalf("unknown wallet event = %+v", ev)
+		}
+	})
+}
