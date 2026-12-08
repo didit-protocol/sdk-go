@@ -517,7 +517,7 @@ func redactErrorData(secrets []string, data []byte) []byte {
 			var trailing any
 			if errors.Is(dec.Decode(&trailing), io.EOF) {
 				redacted, changed := redactJSONValue(v, secrets)
-				if changed {
+				if changed || (bytes.IndexByte(trimmed, '\\') >= 0 && jsonTokensContainSecret(trimmed, secrets)) {
 					var buf bytes.Buffer
 					enc := json.NewEncoder(&buf)
 					enc.SetEscapeHTML(false)
@@ -530,6 +530,21 @@ func redactErrorData(secrets []string, data []byte) []byte {
 		}
 	}
 	return redactBytes(secrets, data)
+}
+
+func jsonTokensContainSecret(data []byte, secrets []string) bool {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return false
+		}
+		if s, ok := tok.(string); ok {
+			if _, hit := redactText(s, secrets); hit {
+				return true
+			}
+		}
+	}
 }
 
 func redactBytes(secrets []string, data []byte) []byte {
