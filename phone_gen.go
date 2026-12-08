@@ -343,24 +343,26 @@ func (r *PhoneService) RetrieveRiskBulk(ctx context.Context, jobID string, opts 
 // billed at the Didit fee only.
 //
 // **Send statuses.** `Success` - OTP sent for a new verification; `Retry` - OTP
-// re-sent for the pending verification; `Blocked` - the anti-fraud layer
-// refused to send (see `reason`, e.g. `repeated_attempts`, `suspicious`,
-// `spam`). A `Blocked` send immediately finalizes the verification as
-// `Declined` with a high-risk warning, so a follow-up check returns `Expired or
-// Not Found`. A sandbox test number registered as `blocked` is the exception:
-// its send answers `Blocked` and its check answers `Declined`.
+// re-sent for the pending verification; `Blocked` - the send was refused: by
+// the anti-fraud layer (see `reason`, e.g. `repeated_attempts`, `suspicious`,
+// `spam`) or because the number is on your block list, by its number, prefix,
+// network or country (`blocked_by_list`). A `Blocked` send immediately
+// finalizes the verification as `Declined` with a high-risk warning, so a
+// follow-up check returns `Expired or Not Found`. A sandbox test number
+// registered as `blocked` is the exception: its send answers `Blocked` and its
+// check answers `Declined`.
 //
 // **Billing.** The price depends on the destination country and the channel
 // that actually delivers the message - see [Phone Verification
-// Pricing](/getting-started/phone-verification-pricing). A `Blocked` send is
-// never charged. A send whose every message was reported undeliverable is not
-// charged either, unless a later delivery report shows one of its messages was
-// delivered: that report charges it. Any other send is charged once, even if
-// its delivery was never confirmed: when its delivery report arrives, or else
-// at billing close, a few minutes after the code's 5-minute validity ends.
-// Checks are always free. As an anti-abuse measure, phone verification is
-// disabled until your organization has a paid plan or makes its first top-up
-// (`403`).
+// Pricing](/getting-started/phone-verification-pricing). A send your block list
+// refuses reaches no delivery provider. A `Blocked` send is never charged. A
+// send whose every message was reported undeliverable is not charged either,
+// unless a later delivery report shows one of its messages was delivered: that
+// report charges it. Any other send is charged once, even if its delivery was
+// never confirmed: when its delivery report arrives, or else at billing close,
+// a few minutes after the code's 5-minute validity ends. Checks are always
+// free. As an anti-abuse measure, phone verification is disabled until your
+// organization has a paid plan or makes its first top-up (`403`).
 //
 // **Session persistence.** Every new verification is persisted as an API-type
 // session: `request_id` is a real session id you can pass to `GET
@@ -900,7 +902,10 @@ type PhoneListsService struct {
 //
 // An `expires_at` makes a temporary entry that ends on its own; `note` records
 // why it was listed. `POST /v3/phone/lists/check/` answers with the entries
-// that match a number, and the fraud rules read both lists.
+// that match a number, and the fraud rules read both lists. A phone
+// verification send to a number on the block list (by its number, prefix,
+// network or country) is refused: it answers `Blocked` with the reason
+// `blocked_by_list` and costs nothing.
 //
 // **Authentication.** Send your application's API key in `x-api-key`.
 //
@@ -2892,9 +2897,10 @@ type PhoneVerificationSendResponse struct {
 	RequestID string `json:"request_id"`
 
 	// `Success` - OTP sent to a new verification. `Retry` - OTP re-sent for the
-	// pending verification created by a previous send. `Blocked` - the anti-fraud
-	// layer refused to send; the verification is immediately finalized as
-	// `Declined` and nothing is billed.
+	// pending verification created by a previous send. `Blocked` - the send was
+	// refused, by the anti-fraud layer or because the number is on your block list;
+	// the verification is immediately finalized as `Declined` and nothing is
+	// billed.
 	Status PhoneVerificationSendResponseStatus `json:"status"`
 
 	// The channel the code went out on, `voice` when a call reads it, or `null`
@@ -2904,8 +2910,8 @@ type PhoneVerificationSendResponse struct {
 	// returns the channel that code went out on.
 	Channel string `json:"channel"`
 
-	// Why a send was `Blocked` (e.g., `repeated_attempts`, `suspicious`, `spam`).
-	// `null` on `Success` and `Retry`.
+	// Why a send was `Blocked` (e.g., `repeated_attempts`, `suspicious`, `spam`,
+	// `blocked_by_list`). `null` on `Success` and `Retry`.
 	Reason string `json:"reason"`
 
 	// Echo of the `vendor_data` stored on the session (from the first send).
@@ -2939,8 +2945,9 @@ func (r *PhoneVerificationSendResponse) UnmarshalJSON(data []byte) error {
 
 // PhoneVerificationSendResponseStatus: `Success` - OTP sent to a new
 // verification. `Retry` - OTP re-sent for the pending verification created by a
-// previous send. `Blocked` - the anti-fraud layer refused to send; the
-// verification is immediately finalized as `Declined` and nothing is billed.
+// previous send. `Blocked` - the send was refused, by the anti-fraud layer or
+// because the number is on your block list; the verification is immediately
+// finalized as `Declined` and nothing is billed.
 //
 // PhoneVerificationSendResponseStatus is a string with known values below. The
 // set is open: other values may appear and never cause an error.
@@ -6705,7 +6712,10 @@ type PhoneVerificationAttempt struct {
 
 	// The reason for a failed attempt, when available. Possible reasons include
 	// `undelivered`, `unreachable`, `unsupported_network`, `channel_closed`,
-	// `silent_mismatch` and `silent_retryable`. Other reasons can occur.
+	// `silent_mismatch`, `silent_retryable` and `blocked_by_list` (the number was
+	// on your block list: the send was refused, or the message that would have
+	// followed an undelivered one was not sent; nothing is charged for a message
+	// that was not sent). Other reasons can occur.
 	Error string `json:"error"`
 
 	// match, mismatch or failed, for a silent attempt.
@@ -6876,7 +6886,8 @@ type PhoneVerificationNextResponse struct {
 	// A successful send remains pending. A blocked send ends the verification.
 	Status PhoneVerificationNextResponseStatus `json:"status"`
 
-	// Returned on a blocked send. May be null when no reason is available.
+	// Returned on a blocked send, for example `suspicious` or `blocked_by_list`.
+	// May be null when no reason is available.
 	Reason string `json:"reason"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
@@ -6986,7 +6997,8 @@ type PhoneVerificationRetryResponse struct {
 	// the delivery status and price.
 	Charged bool `json:"charged"`
 
-	// Returned on a blocked send. May be null when no reason is available.
+	// Returned on a blocked send, for example `suspicious` or `blocked_by_list`.
+	// May be null when no reason is available.
 	Reason string `json:"reason"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
