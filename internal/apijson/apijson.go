@@ -297,8 +297,10 @@ func Marshal(v any) ([]byte, error) {
 // dst and describes what it found. A JSON value that is not an object leaves
 // dst unchanged and is not an error; invalid JSON is.
 func UnmarshalObject(data []byte, dst any) (Metadata, error) {
-	meta := Metadata{Raw: append(json.RawMessage(nil), data...)}
-	trimmed := bytes.TrimSpace(data)
+	rawCopy := make([]byte, len(data))
+	copy(rawCopy, data)
+	meta := Metadata{Raw: rawCopy}
+	trimmed := bytes.TrimSpace(rawCopy)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
 		if len(trimmed) > 0 {
 			var probe any
@@ -308,33 +310,127 @@ func UnmarshalObject(data []byte, dst any) (Metadata, error) {
 		}
 		return meta, nil
 	}
-	var obj map[string]json.RawMessage
-	if err := json.Unmarshal(trimmed, &obj); err != nil {
-		return meta, err
+	if !json.Valid(trimmed) {
+		var probe any
+		return meta, json.Unmarshal(trimmed, &probe)
 	}
 	rv := reflect.ValueOf(dst).Elem()
 	cf := structFields(rv.Type(), "json")
-	meta.Fields = make(map[string]FieldState, len(obj))
-	for name, raw := range obj {
-		f, ok := cf.byName[name]
-		if !ok {
-			continue
-		}
-		delete(obj, name)
-		if isNull(raw) {
-			meta.Fields[name] = FieldNull
-			continue
-		}
-		if decodeValue(raw, rv.Field(f.index), f.directDecode) {
-			meta.Fields[name] = FieldPresent
-		} else {
-			meta.Fields[name] = FieldInvalid
-		}
+	meta.Fields = make(map[string]FieldState)
+	i := skipJSONSpace(trimmed, 1) // skip '{'
+	if i < len(trimmed) && trimmed[i] == '}' {
+		return meta, nil
 	}
-	if len(obj) > 0 {
-		meta.Extra = obj
+	for i < len(trimmed) {
+		keyEnd := scanJSONString(trimmed, i)
+		keyRaw := trimmed[i:keyEnd]
+		i = skipJSONSpace(trimmed, keyEnd)
+		i++ // skip ':'
+		i = skipJSONSpace(trimmed, i)
+		valEnd := scanJSONValue(trimmed, i)
+		valRaw := trimmed[i:valEnd]
+
+		keyInner := keyRaw[1 : len(keyRaw)-1]
+		var f fieldInfo
+		var known bool
+		var keyName string
+		if isSimpleASCIIBytes(keyInner) {
+			f, known = cf.byName[string(keyInner)]
+			if !known {
+				keyName = string(keyInner)
+			}
+		} else {
+			_ = json.Unmarshal(keyRaw, &keyName)
+			f, known = cf.byName[keyName]
+		}
+		if known {
+			if isNull(valRaw) {
+				if meta.Fields[f.name] != 0 {
+					fv := rv.Field(f.index)
+					fv.Set(reflect.Zero(fv.Type()))
+				}
+				meta.Fields[f.name] = FieldNull
+			} else if decodeValue(valRaw, rv.Field(f.index), f.directDecode) {
+				meta.Fields[f.name] = FieldPresent
+			} else {
+				meta.Fields[f.name] = FieldInvalid
+			}
+		} else {
+			if meta.Extra == nil {
+				meta.Extra = make(map[string]json.RawMessage)
+			}
+			meta.Extra[keyName] = json.RawMessage(valRaw)
+		}
+
+		i = skipJSONSpace(trimmed, valEnd)
+		if i >= len(trimmed) || trimmed[i] == '}' {
+			break
+		}
+		i++ // skip ','
+		i = skipJSONSpace(trimmed, i)
 	}
 	return meta, nil
+}
+
+func skipJSONSpace(b []byte, i int) int {
+	for i < len(b) && (b[i] == ' ' || b[i] == '\t' || b[i] == '\n' || b[i] == '\r') {
+		i++
+	}
+	return i
+}
+
+// scanJSONString returns the index immediately after the closing quote of a
+// validated JSON string starting at b[i] == '"'.
+func scanJSONString(b []byte, i int) int {
+	i++ // skip opening '"'
+	for i < len(b) {
+		c := b[i]
+		if c == '"' {
+			return i + 1
+		}
+		if c == '\\' {
+			i += 2
+			continue
+		}
+		i++
+	}
+	return i
+}
+
+// scanJSONValue returns the index immediately after a validated JSON value
+// starting at b[i].
+func scanJSONValue(b []byte, i int) int {
+	switch b[i] {
+	case '"':
+		return scanJSONString(b, i)
+	case '{', '[':
+		depth := 0
+		for i < len(b) {
+			switch b[i] {
+			case '"':
+				i = scanJSONString(b, i)
+				continue
+			case '{', '[':
+				depth++
+			case '}', ']':
+				depth--
+				if depth == 0 {
+					return i + 1
+				}
+			}
+			i++
+		}
+		return i
+	default:
+		for i < len(b) {
+			switch b[i] {
+			case ' ', '\t', '\n', '\r', ',', '}', ']':
+				return i
+			}
+			i++
+		}
+		return i
+	}
 }
 
 func isNull(raw json.RawMessage) bool {
