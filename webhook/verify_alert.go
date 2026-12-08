@@ -2,7 +2,10 @@ package webhook
 
 import (
 	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
 	"net/http"
+	"strings"
 
 	didit "github.com/didit-protocol/sdk-go"
 )
@@ -23,14 +26,17 @@ import (
 // signature matched:
 //
 //  1. An empty secret returns a *didit.ConfigurationError.
-//  2. X-Timestamp must be present and made of decimal digits
+//  2. X-Timestamp must be present and 1 to 20 decimal digits
 //     (missing_timestamp), and within the tolerance of the current time
 //     (timestamp_out_of_tolerance).
-//  3. X-Signature-V2 must be present (missing_signature) and, for one of
-//     the secrets, equal the lowercase hex HMAC-SHA256 of X-Timestamp, a
-//     period and the raw body (invalid_signature). It is compared in
-//     constant time, and only a value of 64 lowercase hex characters can
-//     match.
+//  3. X-Signature-V2 must be present (missing_signature), be 64 lowercase
+//     hex characters and, for one of the secrets, equal the HMAC-SHA256 of
+//     X-Timestamp, a period and the raw body (invalid_signature). It is
+//     compared in constant time.
+//
+// Both headers are checked exactly as received: a value with surrounding
+// spaces is malformed, and a malformed signature is rejected before the
+// body is read.
 //  4. The body must be a UTF-8 JSON object (invalid_payload).
 //
 // Every verification failure is a *didit.WebhookVerificationError whose
@@ -44,27 +50,33 @@ func VerifyAlert(payload []byte, header http.Header, secret string, opts ...Opti
 	if err != nil {
 		return nil, err
 	}
-	ts := headerValue(header, headerTimestamp)
+	ts := rawHeaderValue(header, headerTimestamp)
 	if !isAlertTimestamp(ts) {
 		return nil, verificationError(didit.WebhookReasonMissingTimestamp, "X-Timestamp is missing or not unix seconds")
 	}
+	// Leading zeros do not change the value; the HMAC still covers ts as sent.
 	normalized, _ := decimalText(ts)
 	if !withinTolerance(normalized, cfg.now(), cfg.tolerance) {
 		return nil, verificationError(didit.WebhookReasonTimestampOutOfTolerance,
 			"timestamp is more than "+cfg.tolerance.String()+" away from the current time")
 	}
-	sig := headerValue(header, headerSignatureV2)
+	sig := rawHeaderValue(header, headerSignatureV2)
 	if sig == "" {
 		return nil, verificationError(didit.WebhookReasonMissingSignature, "no X-Signature-V2 header")
 	}
+	// A malformed value cannot match: reject it before touching the body.
 	sigs := decodeSignatures(sig)
-	msg := make([]byte, 0, len(ts)+1+len(payload))
-	msg = append(append(append(msg, ts...), '.'), payload...)
+	if len(sigs) == 0 {
+		return nil, verificationError(didit.WebhookReasonInvalidSignature, "X-Signature-V2 is not 64 lowercase hex characters")
+	}
 	matched := false
 	for _, s := range cfg.secrets {
-		if matches([]byte(s), msg, sigs) {
+		mac := hmac.New(sha256.New, []byte(s))
+		mac.Write([]byte(ts))
+		mac.Write([]byte{'.'})
+		mac.Write(payload)
+		if hmac.Equal(mac.Sum(nil), sigs[0]) {
 			matched = true
-			break
 		}
 	}
 	if !matched {
@@ -81,10 +93,14 @@ func VerifyAlert(payload []byte, header http.Header, secret string, opts ...Opti
 	return newAlert(body, bytes.Clone(payload)), nil
 }
 
+// maxAlertTimestampDigits bounds X-Timestamp as DESIGN.md 9.5 does: 1 to 20
+// digits. Twenty digits are well-formed but always out of tolerance.
+const maxAlertTimestampDigits = 20
+
 // isAlertTimestamp reports whether s is unix seconds as Didit writes them in
-// X-Timestamp: one or more decimal digits, with no sign.
+// X-Timestamp: 1 to 20 decimal digits, with no sign and no padding.
 func isAlertTimestamp(s string) bool {
-	if s == "" {
+	if s == "" || len(s) > maxAlertTimestampDigits {
 		return false
 	}
 	for i := 0; i < len(s); i++ {
@@ -93,4 +109,19 @@ func isAlertTimestamp(s string) bool {
 		}
 	}
 	return true
+}
+
+// rawHeaderValue returns the first value of the named header exactly as
+// received, without trimming, matching the name case-insensitively. A
+// padded alert header is malformed, not something to repair.
+func rawHeaderValue(h http.Header, name string) string {
+	if vs, ok := h[http.CanonicalHeaderKey(name)]; ok && len(vs) > 0 {
+		return vs[0]
+	}
+	for k, vs := range h {
+		if len(vs) > 0 && strings.EqualFold(k, name) {
+			return vs[0]
+		}
+	}
+	return ""
 }

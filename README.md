@@ -261,7 +261,7 @@ Failures are `*didit.WebhookVerificationError` with `Reason` one of `missing_sig
 
 ### Alert webhooks
 
-Team alerts sent to an Alert webhook destination (Organization settings > Team notifications) are signed differently, so they have their own verifier, `webhook.VerifyAlert`. `X-Signature-V2` is the hex HMAC-SHA256 of `X-Timestamp`, a period and the raw body, keyed with the full secret including its `whsec_` prefix. `VerifyAlert` checks the timestamp (5 minutes, `webhook.WithTolerance`) and the signature in constant time before it parses the body, and returns the same errors as `Verify`.
+Team alerts sent to an Alert webhook destination (Organization settings > Team notifications) are signed differently, so they have their own verifier, `webhook.VerifyAlert`. `X-Signature-V2` is the hex HMAC-SHA256 of `X-Timestamp`, a period and the raw body, keyed with the full secret including its `whsec_` prefix. `VerifyAlert` checks the timestamp (5 minutes, `webhook.WithTolerance`) and the signature in constant time before it parses the body, and returns the same errors as `Verify`. Both headers are checked exactly as received: a padded or malformed value is rejected, never trimmed.
 
 ```go
 alert, err := webhook.VerifyAlert(body, r.Header, os.Getenv("DIDIT_ALERT_SECRET"))
