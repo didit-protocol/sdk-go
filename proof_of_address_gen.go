@@ -117,10 +117,13 @@ type ProofOfAddressVerifyParams struct {
 	// `expected_details_formatted_address` / `expected_details_parsed_address`.
 	ExpectedAddress Opt[string] `json:"expected_address"`
 
-	// Country to verify against the document (ISO 3166-1 code, e.g. `ARG` or `AR`).
-	// A mismatch with the document's country adds
+	// Country of the holder's address to verify against the document (ISO 3166-1
+	// code, e.g. `ARG` or `AR`). It is compared with the country of the address
+	// printed on the document (`poa_parsed_address.country`), not with
+	// `issuing_state`: a different readable address country adds
 	// `POA_COUNTRY_MISMATCH_WITH_PROVIDED`, governed by
-	// `poa_address_mismatch_action`.
+	// `poa_address_mismatch_action`. When the address country cannot be read, no
+	// mismatch is raised.
 	ExpectedCountry Opt[string] `json:"expected_country"`
 
 	// First name to verify against `name_on_document` (fuzzy match,
@@ -334,8 +337,14 @@ type ProofOfAddressVerifyResponsePOA struct {
 	// `warnings` list explains why.
 	Status ProofOfAddressVerifyResponsePOAStatus `json:"status"`
 
-	// Country the document was issued in, as extracted from the document - usually
-	// ISO 3166-1 alpha-3 (e.g. `ARG`).
+	// Country that issued the document, ISO 3166-1 alpha-3 (e.g. `ARG`). For a
+	// government-issued document whose issuer names a single country's government,
+	// this is that country, even when the holder's address is abroad (a Turkish
+	// residence certificate for a holder living in Georgia returns `TUR`).
+	// Otherwise, including when the issuer names no single country or its country
+	// cannot be determined, it is the country of the address on the document, or
+	// the country of a known issuer when the address country cannot be read. The
+	// holder's country of residence is `poa_parsed_address.country`.
 	IssuingState string `json:"issuing_state"`
 
 	// Detected document category. `UNKNOWN` means the document could not be
