@@ -49,6 +49,7 @@ type fieldInfo struct {
 	name         string
 	jsonKeyColon []byte
 	omittable    bool
+	zeroOmitted  bool
 	directEncode bool
 	directDecode bool
 }
@@ -105,6 +106,9 @@ func structFields(t reflect.Type, tag string) *cachedFields {
 			keyBytes, _ := Marshal(name) // strings always encode
 			info.jsonKeyColon = append(keyBytes, ':')
 			info.omittable = f.Type.Implements(omittableType)
+			if info.omittable {
+				info.zeroOmitted = reflect.Zero(f.Type).Interface().(Omittable).IsOmitted()
+			}
 			if isScalarKind(f.Type.Kind()) {
 				ptr := reflect.PointerTo(f.Type)
 				info.directEncode = !f.Type.Implements(jsonMarshalerType) && !ptr.Implements(jsonMarshalerType) &&
@@ -222,6 +226,9 @@ func MarshalObject(v any) ([]byte, error) {
 	for _, f := range list {
 		fv := rv.Field(f.index)
 		if f.omittable {
+			if f.zeroOmitted && fv.IsZero() {
+				continue
+			}
 			if o, ok := fv.Interface().(Omittable); ok && o.IsOmitted() {
 				continue
 			}
