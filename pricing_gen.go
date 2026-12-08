@@ -128,11 +128,12 @@ func (r *PricingService) KYBRegistry(ctx context.Context, params PricingKYBRegis
 //
 // **Messages fees.** An SMS costs the carrier's price per segment plus Didit's
 // fee per segment (`message_fee_usd_by_channel.sms`, also `messages_fee_usd`).
-// A WhatsApp message sent from Didit's number costs WhatsApp's rate plus
-// Didit's own WhatsApp fee (`message_fee_usd_by_channel.whatsapp`); sent from
-// your own WhatsApp Business account, WhatsApp bills you directly and Didit
-// charges only its fee. The carrier's and WhatsApp's parts are passed on at
-// cost.
+// That is the standard fee: SMS to a few countries carries a lower one (0.006
+// per segment to the United States). A WhatsApp message sent from Didit's
+// number costs WhatsApp's rate plus Didit's own WhatsApp fee
+// (`message_fee_usd_by_channel.whatsapp`); sent from your own WhatsApp Business
+// account, WhatsApp bills you directly and Didit charges only its fee. The
+// carrier's and WhatsApp's parts are passed on at cost.
 //
 // These are list prices before your plan discount, which applies to Didit's fee
 // only on carrier-priced items and to the whole price everywhere else. A
@@ -753,7 +754,8 @@ type PublicPriceBook struct {
 	// The white label price per finished session.
 	WhiteLabelUsd string `json:"white_label_usd"`
 
-	// Didit's fee per SMS segment, excluding the carrier's price. A WhatsApp
+	// Didit's standard fee per SMS segment, excluding the carrier's price; SMS to a
+	// few countries carries a lower fee (0.006 to the United States). A WhatsApp
 	// message's own, lower fee is in `message_fee_usd_by_channel`.
 	MessagesFeeUsd         string                     `json:"messages_fee_usd"`
 	MessageFeeUsdByChannel PublicPriceBookMessageFees `json:"message_fee_usd_by_channel"`
