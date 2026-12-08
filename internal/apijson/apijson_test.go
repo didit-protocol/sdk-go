@@ -205,3 +205,87 @@ func TestUnmarshalObjectEdgeCases(t *testing.T) {
 		t.Fatalf("empty object: %+v %v", meta, err)
 	}
 }
+
+func TestExtraFieldsIsolatedFromRaw(t *testing.T) {
+	type target struct {
+		Known string `json:"known"`
+	}
+	orig := `{"extra":[1,2],"known":"ok"}`
+	var r target
+	meta, err := UnmarshalObject([]byte(orig), &r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra := meta.Extra["extra"]
+	if string(extra) != `[1,2]` {
+		t.Fatalf("extra = %s", extra)
+	}
+	// Mutate in place and append past the end; meta.Raw must stay untouched.
+	extra[0] = '{'
+	_ = append(extra, []byte(`,"known":"corrupted"}`)...)
+	if string(meta.Raw) != orig {
+		t.Fatalf("meta.Raw mutated: got %s, want %s", meta.Raw, orig)
+	}
+	var probe map[string]json.RawMessage
+	if err := json.Unmarshal(meta.Raw, &probe); err != nil || string(probe["known"]) != `"ok"` {
+		t.Fatalf("known field lookup after extra mutation: %v, %s", err, probe["known"])
+	}
+}
+
+func TestUnmarshalObjectDuplicateFieldsLastValueWins(t *testing.T) {
+	type nested struct {
+		A int64 `json:"a"`
+		B int64 `json:"b"`
+	}
+	type target struct {
+		M map[string]int64 `json:"m"`
+		O nested           `json:"o"`
+	}
+	data := `{"m":{"a":1},"m":{"b":2},"o":{"a":1,"b":2},"o":{"b":9}}`
+	var r target
+	meta, err := UnmarshalObject([]byte(data), &r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.M) != 1 || r.M["b"] != 2 {
+		t.Fatalf("duplicate map merged instead of last-value-wins: %v", r.M)
+	}
+	if _, hasA := r.M["a"]; hasA {
+		t.Fatalf("stale map key 'a' survived: %v", r.M)
+	}
+	if r.O.A != 0 || r.O.B != 9 {
+		t.Fatalf("duplicate struct merged instead of last-value-wins: %+v", r.O)
+	}
+	if meta.Fields["m"] != FieldPresent || meta.Fields["o"] != FieldPresent {
+		t.Fatalf("field states: %+v", meta.Fields)
+	}
+}
+
+func TestMarshalObjectInterfaceOmittable(t *testing.T) {
+	type withInterface struct {
+		Keep string    `json:"keep"`
+		Any  any       `json:"any"`
+		Omit Omittable `json:"omit"`
+	}
+	got, err := MarshalObject(withInterface{Keep: "a", Any: opt{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != `{"keep":"a","omit":null}` {
+		t.Fatalf("omitted Opt inside any was not omitted: %s", got)
+	}
+	got, err = MarshalObject(withInterface{Keep: "a", Any: opt{set: true, v: "v"}, Omit: opt{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != `{"keep":"a","any":"v"}` {
+		t.Fatalf("set Opt inside any / omitted Omittable interface: %s", got)
+	}
+	got, err = MarshalObject(withInterface{Keep: "a", Any: nil, Omit: opt{set: true, v: "z"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != `{"keep":"a","any":null,"omit":"z"}` {
+		t.Fatalf("nil any / set Omittable interface: %s", got)
+	}
+}
