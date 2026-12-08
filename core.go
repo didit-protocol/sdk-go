@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -81,7 +83,7 @@ type apiRequest struct {
 var userAgent = fmt.Sprintf("didit-go/%s (Go %s; %s/%s)",
 	version.Version, strings.TrimPrefix(runtime.Version(), "go"), runtime.GOOS, runtime.GOARCH)
 
-var defaultHTTPClient = &http.Client{Transport: http.DefaultTransport}
+var defaultHTTPClient = pinRedirects(&http.Client{Transport: http.DefaultTransport})
 
 func (c *Client) config(opts []option.RequestOption) (*requestconfig.Config, error) {
 	cfg := requestconfig.New()
@@ -116,7 +118,7 @@ func (c *Client) do(ctx context.Context, r *apiRequest, dst any, opts []option.R
 		return nil, err
 	}
 
-	header := http.Header{}
+	header := make(http.Header, 5)
 	header.Set("User-Agent", userAgent)
 	header.Set("X-Didit-Client", "go/"+version.Version)
 	accept := r.accept
@@ -219,32 +221,42 @@ func buildURL(cfg *requestconfig.Config, base *url.URL, r *apiRequest) (*url.URL
 	if r.rawURL != nil {
 		return r.rawURL, nil
 	}
-	values := map[string]string{}
-	if r.appScope {
-		if cfg.OrganizationID == "" || cfg.ApplicationID == "" {
-			return nil, &ConfigurationError{Message: "this operation is scoped to an application: pass option.WithOrganizationID and option.WithApplicationID or set DIDIT_ORGANIZATION_ID and DIDIT_APPLICATION_ID"}
+	var path, rawPath string
+	if !r.appScope && len(r.pathParams) == 0 && strings.IndexByte(r.path, '{') < 0 {
+		path, rawPath = r.path, r.path
+	} else {
+		values := make(map[string]string, len(r.pathParams)/2+2)
+		if r.appScope {
+			if cfg.OrganizationID == "" || cfg.ApplicationID == "" {
+				return nil, &ConfigurationError{Message: "this operation is scoped to an application: pass option.WithOrganizationID and option.WithApplicationID or set DIDIT_ORGANIZATION_ID and DIDIT_APPLICATION_ID"}
+			}
+			values["organization_id"] = cfg.OrganizationID
+			values["application_id"] = cfg.ApplicationID
 		}
-		values["organization_id"] = cfg.OrganizationID
-		values["application_id"] = cfg.ApplicationID
-	}
-	for i := 0; i+1 < len(r.pathParams); i += 2 {
-		values[r.pathParams[i]] = r.pathParams[i+1]
-	}
-	path, rawPath, err := expandPath(r.path, values)
-	if err != nil {
-		return nil, err
+		for i := 0; i+1 < len(r.pathParams); i += 2 {
+			values[r.pathParams[i]] = r.pathParams[i+1]
+		}
+		var err error
+		path, rawPath, err = expandPath(r.path, values)
+		if err != nil {
+			return nil, err
+		}
 	}
 	u := *base
 	u.Path = base.Path + path
 	u.RawPath = base.EscapedPath() + rawPath
-	q := url.Values{}
-	if r.params != nil {
-		encodeQuery(r.params, q)
+	if r.params != nil || len(cfg.Query) > 0 {
+		q := url.Values{}
+		if r.params != nil {
+			encodeQuery(r.params, q)
+		}
+		for name, vs := range cfg.Query {
+			q[name] = vs
+		}
+		if len(q) > 0 {
+			u.RawQuery = q.Encode()
+		}
 	}
-	for name, vs := range cfg.Query {
-		q[name] = vs
-	}
-	u.RawQuery = q.Encode()
 	return &u, nil
 }
 
@@ -406,16 +418,18 @@ func (c *Client) attempt(ctx context.Context, cfg *requestconfig.Config, hc *htt
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		if dst != nil && len(bytes.TrimSpace(data)) > 0 {
 			if err := json.Unmarshal(data, dst); err != nil {
+				secrets := requestSecrets(cfg, header, resp.Request)
 				return resp, false, &UnexpectedResponseError{
 					Message:  fmt.Sprintf("%s %s: the %d response is not valid JSON", r.method, redactURL(u), resp.StatusCode),
 					Cause:    err,
-					Response: errorResponse(resp, redactKey(cfg, data)),
+					Response: errorResponse(resp, redactErrorData(secrets, data)),
 				}
 			}
 		}
 		return resp, false, nil
 	}
-	data = redactKey(cfg, data)
+	secrets := requestSecrets(cfg, header, resp.Request)
+	data = redactErrorData(secrets, data)
 	statusErr := &APIStatusError{
 		StatusCode: resp.StatusCode,
 		Body:       parseErrorBody(data),
@@ -437,25 +451,218 @@ func (c *Client) attempt(ctx context.Context, cfg *requestconfig.Config, hc *htt
 	return resp, retryable, NewAPIStatusError(statusErr)
 }
 
-// redactKey replaces the API key in a response body that echoes it.
-func redactKey(cfg *requestconfig.Config, data []byte) []byte {
-	if cfg.APIKey == "" || !bytes.Contains(data, []byte(cfg.APIKey)) {
+// requestSecrets returns every non-empty credential configured on cfg or sent
+// in the effective request headers, deduplicated and ordered longest-first.
+func requestSecrets(cfg *requestconfig.Config, header http.Header, req *http.Request) []string {
+	seen := make(map[string]struct{}, 4)
+	var out []string
+	add := func(s string) {
+		if s == "" {
+			return
+		}
+		if _, ok := seen[s]; ok {
+			return
+		}
+		seen[s] = struct{}{}
+		out = append(out, s)
+	}
+	addHeader := func(h http.Header) {
+		for k, vs := range h {
+			switch {
+			case strings.EqualFold(k, "X-Api-Key"):
+				for _, v := range vs {
+					add(v)
+					add(strings.TrimSpace(v))
+				}
+			case strings.EqualFold(k, "Authorization"):
+				for _, v := range vs {
+					trimmed := strings.TrimSpace(v)
+					if i := strings.IndexAny(trimmed, " \t"); i >= 0 {
+						add(strings.TrimSpace(trimmed[i+1:]))
+					} else if !strings.EqualFold(trimmed, "Bearer") && !strings.EqualFold(trimmed, "Basic") {
+						add(trimmed)
+					}
+				}
+			}
+		}
+	}
+	add(cfg.APIKey)
+	add(cfg.AccountToken)
+	addHeader(header)
+	if req != nil {
+		addHeader(req.Header)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if len(out[i]) != len(out[j]) {
+			return len(out[i]) > len(out[j])
+		}
+		return out[i] < out[j]
+	})
+	return out
+}
+
+// redactErrorData replaces any echoed credential in data. For valid JSON
+// bodies, it also sanitizes decoded string values and object keys so
+// JSON-escaped echoes cannot survive into APIStatusError.Body, RawBody,
+// Response.Body, or Error().
+func redactErrorData(secrets []string, data []byte) []byte {
+	if len(secrets) == 0 || len(data) == 0 {
 		return data
 	}
-	return bytes.ReplaceAll(data, []byte(cfg.APIKey), []byte("[redacted]"))
+	if trimmed := bytes.TrimSpace(data); len(trimmed) > 0 {
+		dec := json.NewDecoder(bytes.NewReader(trimmed))
+		dec.UseNumber()
+		var v any
+		if err := dec.Decode(&v); err == nil {
+			var trailing any
+			if errors.Is(dec.Decode(&trailing), io.EOF) {
+				redacted, changed := redactJSONValue(v, secrets)
+				if changed || (bytes.IndexByte(trimmed, '\\') >= 0 && jsonTokensContainSecret(trimmed, secrets)) {
+					var buf bytes.Buffer
+					enc := json.NewEncoder(&buf)
+					enc.SetEscapeHTML(false)
+					if err := enc.Encode(redacted); err == nil {
+						return bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
+					}
+				}
+				return redactBytes(secrets, data)
+			}
+		}
+	}
+	return redactBytes(secrets, data)
+}
+
+func jsonTokensContainSecret(data []byte, secrets []string) bool {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return false
+		}
+		if s, ok := tok.(string); ok {
+			if _, hit := redactText(s, secrets); hit {
+				return true
+			}
+		}
+	}
+}
+
+func redactBytes(secrets []string, data []byte) []byte {
+	for _, secret := range secrets {
+		if needle := []byte(secret); bytes.Contains(data, needle) {
+			data = bytes.ReplaceAll(data, needle, []byte("[redacted]"))
+		}
+		if strings.Contains(secret, "/") {
+			if escaped := []byte(strings.ReplaceAll(secret, "/", `\/`)); bytes.Contains(data, escaped) {
+				data = bytes.ReplaceAll(data, escaped, []byte("[redacted]"))
+			}
+		}
+	}
+	return data
+}
+
+func redactText(s string, secrets []string) (string, bool) {
+	out := s
+	for _, secret := range secrets {
+		if strings.Contains(out, secret) {
+			out = strings.ReplaceAll(out, secret, "[redacted]")
+		}
+	}
+	return out, out != s
+}
+
+func redactJSONValue(v any, secrets []string) (any, bool) {
+	switch t := v.(type) {
+	case string:
+		return redactText(t, secrets)
+	case []any:
+		changed := false
+		out := make([]any, len(t))
+		for i, item := range t {
+			redacted, itemChanged := redactJSONValue(item, secrets)
+			out[i] = redacted
+			changed = changed || itemChanged
+		}
+		if !changed {
+			return v, false
+		}
+		return out, true
+	case map[string]any:
+		keys := make([]string, 0, len(t))
+		for k := range t {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		taken := make(map[string]bool, len(t))
+		redactedKeys := make(map[string]string, len(t))
+		changed := false
+		for _, k := range keys {
+			rk, kChanged := redactText(k, secrets)
+			redactedKeys[k] = rk
+			if !kChanged {
+				taken[k] = true
+			} else {
+				changed = true
+			}
+		}
+		out := make(map[string]any, len(t))
+		for _, k := range keys {
+			name := redactedKeys[k]
+			if name != k {
+				if taken[name] {
+					base := name
+					for n := 2; ; n++ {
+						candidate := base + strconv.Itoa(n)
+						if !taken[candidate] {
+							name = candidate
+							break
+						}
+					}
+				}
+				taken[name] = true
+			}
+			val, vChanged := redactJSONValue(t[k], secrets)
+			out[name] = val
+			changed = changed || vChanged
+		}
+		if !changed {
+			return v, false
+		}
+		return out, true
+	default:
+		return v, false
+	}
 }
 
 // errorResponse copies resp for an error value. Errors get logged, and the
-// API key never appears in one (docs/DESIGN.md section 6): the copy's body
-// reads data, its request's X-Api-Key is redacted, and the response of a
-// redirect, which leads back to the original request, is dropped.
+// API key and account token never appear in one (docs/DESIGN.md section 6):
+// the copy's body reads data, its request's X-Api-Key and Authorization
+// headers are redacted, and the response of a redirect, which leads back to
+// the original request, is dropped.
 func errorResponse(resp *http.Response, data []byte) *http.Response {
 	copied := *resp
 	copied.Body = io.NopCloser(bytes.NewReader(data))
 	if resp.Request != nil {
 		req := resp.Request.Clone(context.Background())
-		if req.Header.Get("X-Api-Key") != "" {
+		hasAPIKey, hasAuth := false, false
+		for k, vs := range req.Header {
+			if len(vs) == 0 {
+				continue
+			}
+			switch {
+			case strings.EqualFold(k, "X-Api-Key"):
+				delete(req.Header, k)
+				hasAPIKey = true
+			case strings.EqualFold(k, "Authorization"):
+				delete(req.Header, k)
+				hasAuth = true
+			}
+		}
+		if hasAPIKey {
 			req.Header.Set("X-Api-Key", "[redacted]")
+		}
+		if hasAuth {
+			req.Header.Set("Authorization", "Bearer [redacted]")
 		}
 		req.Response = nil
 		copied.Request = req
@@ -548,11 +755,17 @@ func retryDelay(attempt int, resp *http.Response) time.Duration {
 			return d
 		}
 	}
-	backoff := maxRetryDelay
-	if attempt < 5 {
-		backoff = min(initialRetryDelay<<attempt, maxRetryDelay)
+	return time.Duration(rand.Int64N(int64(backoffCeiling(attempt)) + 1))
+}
+
+func backoffCeiling(attempt int) time.Duration {
+	if attempt <= 0 {
+		return initialRetryDelay
 	}
-	return time.Duration(rand.Int64N(int64(backoff) + 1))
+	if attempt >= 4 {
+		return maxRetryDelay
+	}
+	return initialRetryDelay << attempt
 }
 
 // parseRetryAfter reads a Retry-After value in seconds or as an HTTP date.
@@ -563,7 +776,7 @@ func parseRetryAfter(value string, now time.Time) (time.Duration, bool) {
 	}
 	var d time.Duration
 	if secs, err := strconv.ParseFloat(value, 64); err == nil {
-		if secs < 0 || secs != secs {
+		if secs < 0 || math.IsNaN(secs) || math.IsInf(secs, 0) {
 			return 0, false
 		}
 		if secs > maxRetryAfter.Seconds() {
@@ -586,8 +799,12 @@ func parseRetryAfter(value string, now time.Time) (time.Duration, bool) {
 // as is and surfaces as an *APIStatusError.
 func pinnedClient(hc *http.Client) *http.Client {
 	if hc == nil {
-		hc = defaultHTTPClient
+		return defaultHTTPClient
 	}
+	return pinRedirects(hc)
+}
+
+func pinRedirects(hc *http.Client) *http.Client {
 	pinned := *hc
 	userCheck := hc.CheckRedirect
 	pinned.CheckRedirect = func(req *http.Request, via []*http.Request) error {

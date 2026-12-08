@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -18,7 +19,13 @@ func TestGenerateMatchesRepository(t *testing.T) {
 	if len(files) == 0 {
 		t.Fatal("no files generated")
 	}
+	// Match wire tags so legitimate lifecycle fields such as face_data_deleted_at
+	// and documentation discussing supplier neutrality are preserved.
+	internalField := regexp.MustCompile(`(?:json|query|form):"(?:is_deleted|deleted_at|deleted_by|supplier|supplier_id|supplier_name)(?:,|")`)
 	for _, f := range files {
+		if tag := internalField.Find(f.Content); tag != nil {
+			t.Errorf("%s exposes internal field %s", f.Name, tag)
+		}
 		if !bytes.HasPrefix(f.Content, generatedMarker) {
 			t.Errorf("%s lacks the generated-code header", f.Name)
 		}
