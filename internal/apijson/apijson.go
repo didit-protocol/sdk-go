@@ -78,9 +78,24 @@ func isScalarKind(k reflect.Kind) bool {
 	return false
 }
 
-var fieldCache sync.Map // struct{t reflect.Type; tag string} -> *cachedFields
+var (
+	jsonFieldCache sync.Map // reflect.Type -> *cachedFields (tag == "json")
+	fieldCache     sync.Map // struct{t reflect.Type; tag string} -> *cachedFields
+)
+
+func jsonStructFields(t reflect.Type) *cachedFields {
+	if cached, ok := jsonFieldCache.Load(t); ok {
+		return cached.(*cachedFields)
+	}
+	cf := buildStructFields(t, "json")
+	jsonFieldCache.Store(t, cf)
+	return cf
+}
 
 func structFields(t reflect.Type, tag string) *cachedFields {
+	if tag == "json" {
+		return jsonStructFields(t)
+	}
 	key := struct {
 		t   reflect.Type
 		tag string
@@ -88,6 +103,12 @@ func structFields(t reflect.Type, tag string) *cachedFields {
 	if cached, ok := fieldCache.Load(key); ok {
 		return cached.(*cachedFields)
 	}
+	cf := buildStructFields(t, tag)
+	fieldCache.Store(key, cf)
+	return cf
+}
+
+func buildStructFields(t reflect.Type, tag string) *cachedFields {
 	cf := &cachedFields{}
 	if tag == "json" {
 		cf.byName = make(map[string]fieldInfo)
@@ -119,7 +140,6 @@ func structFields(t reflect.Type, tag string) *cachedFields {
 		}
 		cf.list = append(cf.list, info)
 	}
-	fieldCache.Store(key, cf)
 	return cf
 }
 
@@ -217,7 +237,7 @@ func MarshalObject(v any) ([]byte, error) {
 		}
 		rv = rv.Elem()
 	}
-	list := structFields(rv.Type(), "json").list
+	list := jsonStructFields(rv.Type()).list
 	out := make([]byte, 0, 64)
 	out = append(out, '{')
 	var encBuf bytes.Buffer
@@ -315,7 +335,7 @@ func UnmarshalObject(data []byte, dst any) (Metadata, error) {
 		return meta, json.Unmarshal(trimmed, &probe)
 	}
 	rv := reflect.ValueOf(dst).Elem()
-	cf := structFields(rv.Type(), "json")
+	cf := jsonStructFields(rv.Type())
 	meta.Fields = make(map[string]FieldState)
 	i := skipJSONSpace(trimmed, 1) // skip '{'
 	if i < len(trimmed) && trimmed[i] == '}' {
