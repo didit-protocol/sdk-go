@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.62.0](https://github.com/didit-protocol/sdk-go/compare/v1.61.0...v1.62.0) (2026-12-08)
+
+
+### Features
+
+* **spec:** sync API spec 2026-12-08 ([76fc046](https://github.com/didit-protocol/sdk-go/commit/76fc0462be8cd0332437b34f71443f4d2454c6a4))
+* **webhooks:** type alert webhooks and verify their signatures ([6f6e037](https://github.com/didit-protocol/sdk-go/commit/6f6e037083c57b8e79887f71afcc767dd0d109e8))
+
 ## [1.61.0](https://github.com/didit-protocol/sdk-go/compare/v1.60.0...v1.61.0) (2026-12-08)
 
 
