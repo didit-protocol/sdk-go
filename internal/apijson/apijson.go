@@ -49,6 +49,7 @@ type fieldInfo struct {
 	name         string
 	jsonKeyColon []byte
 	omittable    bool
+	isInterface  bool
 	zeroOmitted  bool
 	directEncode bool
 	directDecode bool
@@ -126,8 +127,9 @@ func buildStructFields(t reflect.Type, tag string) *cachedFields {
 		if tag == "json" {
 			keyBytes, _ := Marshal(name) // strings always encode
 			info.jsonKeyColon = append(keyBytes, ':')
+			info.isInterface = f.Type.Kind() == reflect.Interface
 			info.omittable = f.Type.Implements(omittableType)
-			if info.omittable {
+			if info.omittable && !info.isInterface {
 				info.zeroOmitted = reflect.Zero(f.Type).Interface().(Omittable).IsOmitted()
 			}
 			if isScalarKind(f.Type.Kind()) {
@@ -245,12 +247,14 @@ func MarshalObject(v any) ([]byte, error) {
 	first := true
 	for _, f := range list {
 		fv := rv.Field(f.index)
-		if f.omittable {
+		if f.omittable || f.isInterface {
 			if f.zeroOmitted && fv.IsZero() {
 				continue
 			}
-			if o, ok := fv.Interface().(Omittable); ok && o.IsOmitted() {
-				continue
+			if !f.isInterface || !fv.IsNil() {
+				if o, ok := fv.Interface().(Omittable); ok && o.IsOmitted() {
+					continue
+				}
 			}
 		}
 		if !first {
@@ -364,13 +368,13 @@ func UnmarshalObject(data []byte, dst any) (Metadata, error) {
 			f, known = cf.byName[keyName]
 		}
 		if known {
+			fv := rv.Field(f.index)
+			if meta.Fields[f.name] != 0 {
+				fv.Set(reflect.Zero(fv.Type()))
+			}
 			if isNull(valRaw) {
-				if meta.Fields[f.name] != 0 {
-					fv := rv.Field(f.index)
-					fv.Set(reflect.Zero(fv.Type()))
-				}
 				meta.Fields[f.name] = FieldNull
-			} else if decodeValue(valRaw, rv.Field(f.index), f.directDecode) {
+			} else if decodeValue(valRaw, fv, f.directDecode) {
 				meta.Fields[f.name] = FieldPresent
 			} else {
 				meta.Fields[f.name] = FieldInvalid
@@ -379,7 +383,7 @@ func UnmarshalObject(data []byte, dst any) (Metadata, error) {
 			if meta.Extra == nil {
 				meta.Extra = make(map[string]json.RawMessage)
 			}
-			meta.Extra[keyName] = json.RawMessage(valRaw)
+			meta.Extra[keyName] = json.RawMessage(bytes.Clone(valRaw))
 		}
 
 		i = skipJSONSpace(trimmed, valEnd)

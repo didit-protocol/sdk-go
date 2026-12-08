@@ -418,16 +418,18 @@ func (c *Client) attempt(ctx context.Context, cfg *requestconfig.Config, hc *htt
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		if dst != nil && len(bytes.TrimSpace(data)) > 0 {
 			if err := json.Unmarshal(data, dst); err != nil {
+				secrets := requestSecrets(cfg, header, resp.Request)
 				return resp, false, &UnexpectedResponseError{
 					Message:  fmt.Sprintf("%s %s: the %d response is not valid JSON", r.method, redactURL(u), resp.StatusCode),
 					Cause:    err,
-					Response: errorResponse(resp, redactKey(cfg, data)),
+					Response: errorResponse(resp, redactErrorData(secrets, data)),
 				}
 			}
 		}
 		return resp, false, nil
 	}
-	data = redactKey(cfg, data)
+	secrets := requestSecrets(cfg, header, resp.Request)
+	data = redactErrorData(secrets, data)
 	statusErr := &APIStatusError{
 		StatusCode: resp.StatusCode,
 		Body:       parseErrorBody(data),
@@ -449,20 +451,172 @@ func (c *Client) attempt(ctx context.Context, cfg *requestconfig.Config, hc *htt
 	return resp, retryable, NewAPIStatusError(statusErr)
 }
 
-// redactKey replaces the API key or account token in a response body that
-// echoes either credential.
-func redactKey(cfg *requestconfig.Config, data []byte) []byte {
-	if cfg.APIKey != "" {
-		if needle := []byte(cfg.APIKey); bytes.Contains(data, needle) {
-			data = bytes.ReplaceAll(data, needle, []byte("[redacted]"))
+// requestSecrets returns every non-empty credential configured on cfg or sent
+// in the effective request headers, deduplicated and ordered longest-first.
+func requestSecrets(cfg *requestconfig.Config, header http.Header, req *http.Request) []string {
+	seen := make(map[string]struct{}, 4)
+	var out []string
+	add := func(s string) {
+		if s == "" {
+			return
+		}
+		if _, ok := seen[s]; ok {
+			return
+		}
+		seen[s] = struct{}{}
+		out = append(out, s)
+	}
+	addHeader := func(h http.Header) {
+		for k, vs := range h {
+			switch {
+			case strings.EqualFold(k, "X-Api-Key"):
+				for _, v := range vs {
+					add(v)
+					add(strings.TrimSpace(v))
+				}
+			case strings.EqualFold(k, "Authorization"):
+				for _, v := range vs {
+					trimmed := strings.TrimSpace(v)
+					if i := strings.IndexAny(trimmed, " \t"); i >= 0 {
+						add(strings.TrimSpace(trimmed[i+1:]))
+					} else if !strings.EqualFold(trimmed, "Bearer") && !strings.EqualFold(trimmed, "Basic") {
+						add(trimmed)
+					}
+				}
+			}
 		}
 	}
-	if cfg.AccountToken != "" {
-		if needle := []byte(cfg.AccountToken); bytes.Contains(data, needle) {
+	add(cfg.APIKey)
+	add(cfg.AccountToken)
+	addHeader(header)
+	if req != nil {
+		addHeader(req.Header)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if len(out[i]) != len(out[j]) {
+			return len(out[i]) > len(out[j])
+		}
+		return out[i] < out[j]
+	})
+	return out
+}
+
+// redactErrorData replaces any echoed credential in data. For valid JSON
+// bodies, it also sanitizes decoded string values and object keys so
+// JSON-escaped echoes cannot survive into APIStatusError.Body, RawBody,
+// Response.Body, or Error().
+func redactErrorData(secrets []string, data []byte) []byte {
+	if len(secrets) == 0 || len(data) == 0 {
+		return data
+	}
+	if trimmed := bytes.TrimSpace(data); len(trimmed) > 0 {
+		dec := json.NewDecoder(bytes.NewReader(trimmed))
+		dec.UseNumber()
+		var v any
+		if err := dec.Decode(&v); err == nil {
+			var trailing any
+			if errors.Is(dec.Decode(&trailing), io.EOF) {
+				redacted, changed := redactJSONValue(v, secrets)
+				if changed {
+					var buf bytes.Buffer
+					enc := json.NewEncoder(&buf)
+					enc.SetEscapeHTML(false)
+					if err := enc.Encode(redacted); err == nil {
+						return bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
+					}
+				}
+				return redactBytes(secrets, data)
+			}
+		}
+	}
+	return redactBytes(secrets, data)
+}
+
+func redactBytes(secrets []string, data []byte) []byte {
+	for _, secret := range secrets {
+		if needle := []byte(secret); bytes.Contains(data, needle) {
 			data = bytes.ReplaceAll(data, needle, []byte("[redacted]"))
+		}
+		if strings.Contains(secret, "/") {
+			if escaped := []byte(strings.ReplaceAll(secret, "/", `\/`)); bytes.Contains(data, escaped) {
+				data = bytes.ReplaceAll(data, escaped, []byte("[redacted]"))
+			}
 		}
 	}
 	return data
+}
+
+func redactText(s string, secrets []string) (string, bool) {
+	out := s
+	for _, secret := range secrets {
+		if strings.Contains(out, secret) {
+			out = strings.ReplaceAll(out, secret, "[redacted]")
+		}
+	}
+	return out, out != s
+}
+
+func redactJSONValue(v any, secrets []string) (any, bool) {
+	switch t := v.(type) {
+	case string:
+		return redactText(t, secrets)
+	case []any:
+		changed := false
+		out := make([]any, len(t))
+		for i, item := range t {
+			redacted, itemChanged := redactJSONValue(item, secrets)
+			out[i] = redacted
+			changed = changed || itemChanged
+		}
+		if !changed {
+			return v, false
+		}
+		return out, true
+	case map[string]any:
+		keys := make([]string, 0, len(t))
+		for k := range t {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		taken := make(map[string]bool, len(t))
+		redactedKeys := make(map[string]string, len(t))
+		changed := false
+		for _, k := range keys {
+			rk, kChanged := redactText(k, secrets)
+			redactedKeys[k] = rk
+			if !kChanged {
+				taken[k] = true
+			} else {
+				changed = true
+			}
+		}
+		out := make(map[string]any, len(t))
+		for _, k := range keys {
+			name := redactedKeys[k]
+			if name != k {
+				if taken[name] {
+					base := name
+					for n := 2; ; n++ {
+						candidate := base + strconv.Itoa(n)
+						if !taken[candidate] {
+							name = candidate
+							break
+						}
+					}
+				}
+				taken[name] = true
+			}
+			val, vChanged := redactJSONValue(t[k], secrets)
+			out[name] = val
+			changed = changed || vChanged
+		}
+		if !changed {
+			return v, false
+		}
+		return out, true
+	default:
+		return v, false
+	}
 }
 
 // errorResponse copies resp for an error value. Errors get logged, and the
@@ -475,10 +629,24 @@ func errorResponse(resp *http.Response, data []byte) *http.Response {
 	copied.Body = io.NopCloser(bytes.NewReader(data))
 	if resp.Request != nil {
 		req := resp.Request.Clone(context.Background())
-		if req.Header.Get("X-Api-Key") != "" {
+		hasAPIKey, hasAuth := false, false
+		for k, vs := range req.Header {
+			if len(vs) == 0 {
+				continue
+			}
+			switch {
+			case strings.EqualFold(k, "X-Api-Key"):
+				delete(req.Header, k)
+				hasAPIKey = true
+			case strings.EqualFold(k, "Authorization"):
+				delete(req.Header, k)
+				hasAuth = true
+			}
+		}
+		if hasAPIKey {
 			req.Header.Set("X-Api-Key", "[redacted]")
 		}
-		if req.Header.Get("Authorization") != "" {
+		if hasAuth {
 			req.Header.Set("Authorization", "Bearer [redacted]")
 		}
 		req.Response = nil
