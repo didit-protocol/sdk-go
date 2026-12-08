@@ -14,6 +14,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -27,8 +28,9 @@ type RequestOption = requestconfig.RequestOption
 // WithAPIKey sets the API key sent as the x-api-key header. It defaults to the
 // DIDIT_API_KEY environment variable.
 func WithAPIKey(key string) RequestOption {
+	key = strings.TrimSpace(key)
 	return func(c *requestconfig.Config) error {
-		c.APIKey = strings.TrimSpace(key)
+		c.APIKey = key
 		return nil
 	}
 }
@@ -36,8 +38,8 @@ func WithAPIKey(key string) RequestOption {
 // WithBaseURL sets the base URL of the verification API. It defaults to
 // https://verification.didit.me. The API key is only ever sent to this origin.
 func WithBaseURL(baseURL string) RequestOption {
+	u, err := requestconfig.ParseBaseURL(baseURL)
 	return func(c *requestconfig.Config) error {
-		u, err := requestconfig.ParseBaseURL(baseURL)
 		if err != nil {
 			return err
 		}
@@ -49,8 +51,8 @@ func WithBaseURL(baseURL string) RequestOption {
 // WithAccountBaseURL sets the base URL of the account API (client.Account). It
 // defaults to https://apx.didit.me/auth/v2.
 func WithAccountBaseURL(baseURL string) RequestOption {
+	u, err := requestconfig.ParseBaseURL(baseURL)
 	return func(c *requestconfig.Config) error {
-		u, err := requestconfig.ParseBaseURL(baseURL)
 		if err != nil {
 			return err
 		}
@@ -64,8 +66,9 @@ func WithAccountBaseURL(baseURL string) RequestOption {
 // {application_id}/). It defaults to the DIDIT_ORGANIZATION_ID environment
 // variable.
 func WithOrganizationID(id string) RequestOption {
+	id = strings.TrimSpace(id)
 	return func(c *requestconfig.Config) error {
-		c.OrganizationID = strings.TrimSpace(id)
+		c.OrganizationID = id
 		return nil
 	}
 }
@@ -73,8 +76,9 @@ func WithOrganizationID(id string) RequestOption {
 // WithApplicationID sets the application id used by application-scoped
 // operations. It defaults to the DIDIT_APPLICATION_ID environment variable.
 func WithApplicationID(id string) RequestOption {
+	id = strings.TrimSpace(id)
 	return func(c *requestconfig.Config) error {
-		c.ApplicationID = strings.TrimSpace(id)
+		c.ApplicationID = id
 		return nil
 	}
 }
@@ -82,8 +86,9 @@ func WithApplicationID(id string) RequestOption {
 // WithAccountToken sets the Bearer token of the account API, as returned by
 // client.Account.Login.
 func WithAccountToken(token string) RequestOption {
+	token = strings.TrimSpace(token)
 	return func(c *requestconfig.Config) error {
-		c.AccountToken = strings.TrimSpace(token)
+		c.AccountToken = token
 		return nil
 	}
 }
@@ -145,6 +150,9 @@ func WithIdempotencyKey(key string) RequestOption {
 // would send for that name. An empty value removes the header.
 func WithHeader(key, value string) RequestOption {
 	return func(c *requestconfig.Config) error {
+		if c.Header == nil {
+			c.Header = http.Header{}
+		}
 		c.Header.Set(key, value)
 		return nil
 	}
@@ -153,6 +161,9 @@ func WithHeader(key, value string) RequestOption {
 // WithHeaderAdd adds a value to a header.
 func WithHeaderAdd(key, value string) RequestOption {
 	return func(c *requestconfig.Config) error {
+		if c.Header == nil {
+			c.Header = http.Header{}
+		}
 		c.Header.Add(key, value)
 		return nil
 	}
@@ -162,6 +173,9 @@ func WithHeaderAdd(key, value string) RequestOption {
 // It is meant for parameters this SDK version does not know yet.
 func WithQuery(key, value string) RequestOption {
 	return func(c *requestconfig.Config) error {
+		if c.Query == nil {
+			c.Query = url.Values{}
+		}
 		c.Query.Set(key, value)
 		return nil
 	}
