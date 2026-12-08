@@ -55,17 +55,26 @@ type Config struct {
 // error when the request runs.
 type RequestOption func(*Config) error
 
+var (
+	defaultBaseURL        = mustParseURL(DefaultBaseURL)
+	defaultAccountBaseURL = mustParseURL(DefaultAccountBaseURL)
+)
+
+func mustParseURL(raw string) *url.URL {
+	u, err := url.Parse(raw)
+	if err != nil {
+		panic(err)
+	}
+	return u
+}
+
 // New returns a Config with the defaults applied.
 func New() *Config {
-	base, _ := url.Parse(DefaultBaseURL)
-	account, _ := url.Parse(DefaultAccountBaseURL)
 	return &Config{
-		BaseURL:        base,
-		AccountBaseURL: account,
+		BaseURL:        defaultBaseURL,
+		AccountBaseURL: defaultAccountBaseURL,
 		Timeout:        DefaultTimeout,
 		MaxRetries:     DefaultMaxRetries,
-		Header:         http.Header{},
-		Query:          url.Values{},
 	}
 }
 
