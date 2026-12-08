@@ -7,8 +7,10 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
+	"testing/quick"
 	"time"
 )
 
@@ -25,6 +27,11 @@ func TestParseRetryAfter(t *testing.T) {
 		{"0", 0, true},
 		{"-1", 0, false},
 		{"NaN", 0, false},
+		{"Inf", 0, false},
+		{"+Inf", 0, false},
+		{"-Inf", 0, false},
+		{"+Infinity", 0, false},
+		{"-Infinity", 0, false},
 		{"3600", 60 * time.Second, true},
 		{now.Add(10 * time.Second).Format(http.TimeFormat), 10 * time.Second, true},
 		{now.Add(-10 * time.Second).Format(http.TimeFormat), 0, true},
@@ -54,9 +61,71 @@ func TestRetryDelayBounds(t *testing.T) {
 	if got := backoffCeiling(math.MaxInt); got != 8*time.Second {
 		t.Fatalf("large attempt: ceiling %v", got)
 	}
+	if got := backoffCeiling(-1); got != initialRetryDelay {
+		t.Fatalf("negative attempt: ceiling %v", got)
+	}
 	resp := &http.Response{Header: http.Header{"Retry-After": {"3"}}}
 	if d := retryDelay(0, resp); d != 3*time.Second {
 		t.Fatalf("Retry-After ignored: %v", d)
+	}
+}
+
+func TestBackoffAndRetryAfterProperties(t *testing.T) {
+	checkBackoff := func(attempt int) bool {
+		c := backoffCeiling(attempt)
+		if c < initialRetryDelay || c > maxRetryDelay {
+			return false
+		}
+		if attempt >= 0 && attempt < math.MaxInt {
+			if c > backoffCeiling(attempt+1) {
+				return false
+			}
+		}
+		d := retryDelay(attempt, nil)
+		return d >= 0 && d <= c
+	}
+	if err := quick.Check(checkBackoff, &quick.Config{MaxCount: 500}); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Date(2026, 10, 17, 12, 0, 0, 0, time.UTC)
+	checkRetryAfterFloat := func(secs float64) bool {
+		s := strconv.FormatFloat(secs, 'g', -1, 64)
+		d, ok := parseRetryAfter(s, now)
+		if secs < 0 || math.IsNaN(secs) || math.IsInf(secs, 0) {
+			return !ok && d == 0
+		}
+		return ok && d >= 0 && d <= maxRetryAfter
+	}
+	if err := quick.Check(checkRetryAfterFloat, &quick.Config{MaxCount: 500}); err != nil {
+		t.Fatal(err)
+	}
+
+	checkRetryAfterDate := func(delta int16) bool {
+		raw := now.Add(time.Duration(delta) * time.Second).Format(http.TimeFormat)
+		d, ok := parseRetryAfter(raw, now)
+		return ok && d >= 0 && d <= maxRetryAfter
+	}
+	if err := quick.Check(checkRetryAfterDate, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestIdempotencyKeyProperty(t *testing.T) {
+	check := func(s string) bool {
+		want := len(s) >= 1 && len(s) <= 255 && s[0] != ' ' && s[len(s)-1] != ' '
+		if want {
+			for i := 0; i < len(s); i++ {
+				if s[i] < ' ' || s[i] > '~' {
+					want = false
+					break
+				}
+			}
+		}
+		return validIdempotencyKey(s) == want
+	}
+	if err := quick.Check(check, &quick.Config{MaxCount: 500}); err != nil {
+		t.Fatal(err)
 	}
 }
 
