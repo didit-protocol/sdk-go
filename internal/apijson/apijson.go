@@ -383,7 +383,7 @@ func UnmarshalObject(data []byte, dst any) (Metadata, error) {
 			if meta.Extra == nil {
 				meta.Extra = make(map[string]json.RawMessage)
 			}
-			meta.Extra[keyName] = json.RawMessage(bytes.Clone(valRaw))
+			meta.Extra[keyName] = bytes.Clone(valRaw)
 		}
 
 		i = skipJSONSpace(trimmed, valEnd)
