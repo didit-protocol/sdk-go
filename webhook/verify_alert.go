@@ -72,17 +72,20 @@ func VerifyAlert(payload []byte, header http.Header, secret string, opts ...Opti
 		return nil, verificationError(didit.WebhookReasonMissingSignature, "no X-Signature-V2 header")
 	}
 	// A malformed value cannot match: reject it before touching the body.
-	sigs := decodeSignatures(sig)
-	if len(sigs) == 0 {
+	digest, ok := decodeLowerHex64(sig)
+	if !ok {
 		return nil, verificationError(didit.WebhookReasonInvalidSignature, "X-Signature-V2 is not 64 lowercase hex characters")
 	}
-	matched := false
-	for _, s := range cfg.secrets {
-		mac := hmac.New(sha256.New, []byte(s))
+	matchesAlert := func(secret string) bool {
+		mac := hmac.New(sha256.New, []byte(secret))
 		mac.Write([]byte(ts))
 		mac.Write([]byte{'.'})
 		mac.Write(payload)
-		if hmac.Equal(mac.Sum(nil), sigs[0]) {
+		return hmac.Equal(mac.Sum(nil), digest[:])
+	}
+	matched := matchesAlert(cfg.primary)
+	for _, secret := range cfg.extra {
+		if matchesAlert(secret) {
 			matched = true
 		}
 	}
