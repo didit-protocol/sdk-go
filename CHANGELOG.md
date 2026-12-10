@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.63.0](https://github.com/didit-protocol/sdk-go/compare/v1.62.0...v1.63.0) (2026-12-10)
+
+
+### Features
+
+* **spec:** sync API spec 2026-12-08 ([214a700](https://github.com/didit-protocol/sdk-go/commit/214a700961962f65922cc65eb33eb800fb2eed19))
+
+
+### Bug Fixes
+
+* redact credentials on errors, enforce webhook/retry invariants and optimize hot paths ([a7bd1ca](https://github.com/didit-protocol/sdk-go/commit/a7bd1ca538dd77bcde73f3e1d97b52f7130ba7e2))
+* redact credentials on errors, enforce webhook/retry invariants and optimize hot paths ([#213](https://github.com/didit-protocol/sdk-go/issues/213)) ([a7bd1ca](https://github.com/didit-protocol/sdk-go/commit/a7bd1ca538dd77bcde73f3e1d97b52f7130ba7e2))
+
 ## [1.62.0](https://github.com/didit-protocol/sdk-go/compare/v1.61.0...v1.62.0) (2026-12-08)
 
 
