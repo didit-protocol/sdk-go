@@ -1111,13 +1111,14 @@ func (r *SessionsService) UpdateAMLStatus(ctx context.Context, sessionID string,
 //
 // The session must belong to your application and be in `Approved`, `Declined`,
 // `In Review`, or `Kyc Expired` status. Sessions in any other state (e.g. still
-// `In Progress`) return `404` with `"No Session matches the given query."` -
-// distinct from the `"Not found."` returned for an unknown or deleted
-// `sessionId`. The session must also carry an ID-verification (KYC) record:
-// sessions whose workflow never ran an ID-verification step return `404` (`"The
-// session does not have a KYC."`). For graph workflows with multiple
-// ID-verification steps, target a specific step with `node_id` (query parameter
-// or body field); when omitted, the most recent KYC record is patched.
+// `In Progress`, or `Resubmitted`) return `400` naming the allowed statuses and
+// the session's current one; an unknown or deleted `sessionId` returns `404`
+// (`"Not found."`). The session must also carry an ID-verification (KYC)
+// record: sessions whose workflow never ran an ID-verification step return
+// `404` (`"The session does not have a KYC."`). For graph workflows with
+// multiple ID-verification steps, target a specific step with `node_id` (query
+// parameter or body field); when omitted, the most recent KYC record is
+// patched.
 //
 // Two derived fields are recomputed on every call: `full_name` (from
 // `first_name` + `last_name`) and `issuing_state_name` (from `issuing_state`).
@@ -1355,9 +1356,9 @@ func (r *SessionsService) UpdateKYBPartyDraft(ctx context.Context, sessionID str
 //
 // The session must belong to your application and be in `Approved`, `Declined`,
 // `In Review`, or `Kyc Expired` status. Sessions in any other state (e.g. still
-// `In Progress`) return `404` with `"No Session matches the given query."` -
-// distinct from the `"Not found."` returned for an unknown or deleted
-// `sessionId`. The session must also carry a POA record: sessions whose
+// `In Progress`, or `Resubmitted`) return `400` naming the allowed statuses and
+// the session's current one; an unknown or deleted `sessionId` returns `404`
+// (`"Not found."`). The session must also carry a POA record: sessions whose
 // workflow never ran a Proof of Address step return `404` (`"The session does
 // not have a POA."`). For graph workflows with multiple POA steps, target a
 // specific step with `node_id` (query parameter or body field); when omitted,
@@ -2030,10 +2031,12 @@ func (r *SessionsWebhooksService) Resend(ctx context.Context, sessionID string, 
 // Retrieve: Get session webhook delivery.
 //
 // Retrieve one webhook delivery of a verification session: the URL it went to,
-// the HTTP status your endpoint returned, and the exact headers and JSON body
-// Didit sent. `request_header` and `request_body` are JSON text; to check your
-// [signature
-// verification](https://docs.didit.me/integration/webhooks#signature-verification),
+// the HTTP status your endpoint returned, and the request headers and JSON body
+// recorded for it. `request_header` and `request_body` are JSON text. To
+// authenticate an incoming request, verify the raw bytes your endpoint
+// received, never this copy; see [signature
+// verification](https://docs.didit.me/integration/webhooks#signature-verification).
+// To debug a recorded attempt, and only when `request_body_as_sent` is `true`,
 // recompute `X-Signature-V2` from the parsed body with the secret of the
 // destination it was sent to (or the application-level secret for a delivery to
 // the legacy webhook URL). The path has no trailing slash: with one it returns
@@ -4435,7 +4438,9 @@ type SessionDecision struct {
 	// produced data. Each item is the full report, including `node_id`,
 	// feature-level `status`, IP and geolocation data, device fingerprint, and
 	// `warnings[]`. Entries with duplicate `(node_id, ip_address,
-	// device_fingerprint)` are deduplicated server-side.
+	// device_fingerprint)` are deduplicated server-side: the entry kept is the most
+	// recent observation, in this decision and in the webhooks that carry it, for
+	// user and Business Verification sessions alike.
 	IPAnalyses []SessionDecisionIPAnalyses `json:"ip_analyses"`
 
 	// **Array of Location verification results**, one per Location verification
@@ -4489,8 +4494,17 @@ type SessionDecision struct {
 	// last_name, cedula_status}
 	//
 	// **CRI (Costa Rica)**: screened_data: {personal_number, first_name,
-	// last_name}. source_data: {identification_number, first_name, last_name,
-	// full_name}
+	// last_name}; `personal_number` is the 9-digit cédula as submitted, after
+	// surrounding spaces are trimmed (`123456789`, `1-2345-6789` or `1 2345 6789`),
+	// or an 11-12 digit DIMEX. source_data: {identification_number, first_name,
+	// last_name, full_name}; a DIMEX, or a cédula the electoral roll does not hold,
+	// is looked up in the national taxpayer registry: when it holds the number,
+	// source_data carries the holder's `full_name` from the registry and
+	// `identification_number`, the identifier used for the lookup (no separate
+	// `first_name` or `last_name`); when neither register holds it, the check ends
+	// `INCONCLUSIVE` with empty source_data, goes to review and is not billed.
+	// Besides the match outcomes it can end `INVALID_DOCUMENT_FORMAT` (the registry
+	// rejected the number) or `REGISTRY_UNAVAILABLE` (no answer, not billed)
 	//
 	// **DOM (Dominican Republic)**: screened_data: {personal_number}. source_data:
 	// {identification_number} (returns valid/invalid only)
@@ -8863,7 +8877,9 @@ type BankVerificationResultConnection struct {
 
 	// Why the connection is not simply `connected`, for example `USER_CANCELLED`,
 	// `INSTITUTION_DOWN`, `ACCOUNT_NOT_FOUND`, `REFERENCE_IDENTITY_MISSING` or
-	// `VERIFICATION_COMPLETED`.
+	// `VERIFICATION_COMPLETED` (`revoked` with `VERIFICATION_COMPLETED` is also set
+	// when a connected attempt finishes a bank step that has no reference identity
+	// to compare against).
 	ReasonCode string `json:"reason_code"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
@@ -11499,9 +11515,10 @@ type SessionDecisionDatabaseValidations struct {
 
 	// ISO 3166-1 alpha-3 code of the country whose government/registry sources were
 	// queried (e.g. `BRA`, `MEX`, `ESP`, `NGA`, `IDN`). Database Validation covers
-	// 60+ countries across the Americas, Europe, Africa, the Middle East and
-	// Asia-Pacific, plus global multi-country sources - coverage expands regularly,
-	// so treat the value as an open set rather than a fixed enum.
+	// 41 countries across the Americas, Europe, Africa and Asia-Pacific, plus
+	// global multi-country sources, and more countries are activated on demand -
+	// coverage expands regularly, so treat the value as an open set rather than a
+	// fixed enum.
 	IssuingState string `json:"issuing_state"`
 
 	// How the result was corroborated: `one_by_one` (single-service outcome),
@@ -19585,7 +19602,8 @@ func (r *SessionsSignaturesValidateResponse) UnmarshalJSON(data []byte) error {
 }
 
 // SessionWebhookDelivery: One webhook delivery attempt recorded for a
-// verification session, with the exact request headers and body Didit sent.
+// verification session, with the request headers and body recorded for it;
+// `request_body_as_sent` says whether the API shows them unchanged.
 type SessionWebhookDelivery struct {
 	// Delivery ID. Use it as `{webhook_uuid}` to get or resend this delivery.
 	UUID string `json:"uuid"`
@@ -19609,20 +19627,41 @@ type SessionWebhookDelivery struct {
 	Status      string       `json:"status"`
 	WebhookType WebhookEvent `json:"webhook_type"`
 
-	// JSON text (a string) of the request headers Didit sent: `Content-Type`,
-	// `X-Signature`, `X-Signature-V2`, `X-Signature-Simple`, `X-Timestamp` and
-	// `User-Agent`. Parse it with a JSON parser. It holds signatures, never the
-	// signing secret.
+	// JSON text (a string) of the request headers recorded for the attempt:
+	// `Content-Type`, `X-Signature`, `X-Signature-V2`, `X-Signature-Simple`,
+	// `X-Timestamp` and `User-Agent`. Parse it with a JSON parser. It holds
+	// signatures, never the signing secret. When the body shown was rewritten (a
+	// delivery recorded before an internal document name was removed from webhook
+	// payloads, or one whose biometric data was erased), the `X-Signature*` headers
+	// are left out, because they signed the body as sent. The signatures cover the
+	// body only, not headers such as `User-Agent`.
 	RequestHeader string `json:"request_header"`
 
-	// JSON text (a string) of the exact payload Didit sent, keys sorted, including
-	// `event_id` and `timestamp`. Parse it with a JSON parser; see [Payload
+	// JSON text (a string) of the payload recorded for the attempt, keys sorted,
+	// including `event_id` and `timestamp`, unless `request_body_as_sent` is
+	// `false`. Parse it with a JSON parser; see [Payload
 	// shape](https://docs.didit.me/integration/webhooks#payload-shape). For a
 	// scoped key without `media: read`, media URLs inside it are `null`; without
-	// `sessions: write`, session tokens and hosted verification links are `null`. A
-	// body changed that way no longer matches its signatures. Didit does not record
-	// the response body your endpoint returned.
+	// `sessions: write`, session tokens and hosted verification links are `null`;
+	// `request_body_as_sent` is then `false` and the copy cannot verify the
+	// original full payload. Didit does not record the response body your endpoint
+	// returned.
 	RequestBody string `json:"request_body"`
+
+	// `true` when the API shows the recorded `request_body` and `request_header`
+	// unchanged. It does not show that your endpoint received the request (a queued
+	// attempt has not been sent yet, and sandbox example deliveries are never
+	// sent), and the signatures cover the body only, not headers such as
+	// `User-Agent`. `false` when the body shown was rewritten after it was sent, so
+	// the copy cannot verify the original full payload: for a delivery recorded
+	// before an internal document name was removed from webhook payloads (its
+	// `X-Signature*` headers are left out too), for a delivery whose biometric data
+	// was erased afterwards (its `X-Signature*` headers are left out too), and for
+	// a scoped key whose permissions null media URLs or session links inside it
+	// (the signature headers stay, and `X-Signature-Simple` can still match, but it
+	// cannot authenticate the redacted body). Verify signatures against the raw
+	// bytes your endpoint received, never against this copy.
+	RequestBodyAsSent bool `json:"request_body_as_sent"`
 
 	// When the delivery was created.
 	CreatedAt time.Time `json:"created_at"`
