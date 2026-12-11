@@ -135,7 +135,7 @@ func TestWebhooksDestinationsListDeliveries(t *testing.T) {
 }
 
 func TestWebhooksDestinationsResendDelivery(t *testing.T) {
-	client, mock := newMockClient(t, 200, "application/json", `{"uuid":"66666666-7777-8888-9999-000000000004","session_id":"22222222-3333-4444-5555-666666666666","request_url":"https://yourapp.com/webhooks/didit","response_status":200,"response_time_ms":151,"status":"In Progress","webhook_type":"status.updated","created_at":"2026-10-16T14:05:42.330981Z","request_header":"{\"Content-Type\": \"application/json\", \"X-Signature\": \"b8eb1e376517ee0cad8ba98ff7f8fd35fc72eca231000963a96a335f82328835\", \"X-Signature-V2\": \"9efd2ce9ed1303e1d05273ef9608a59363ed9789a05253db4748b3e8e50cb109\", \"X-Signature-Simple\": \"bf3a9dc04b2c20ab539203b0cd5cca2a10f630bf62d8feb6d68d82af80f64774\", \"X-Timestamp\": \"1792159542\", \"User-Agent\": \"DiditWebhook/2.0 +https://didit.me\"}","request_body":"{\"application_id\":\"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\",\"created_at\":1792056057,\"environment\":\"live\",\"event_id\":\"33333333-4444-5555-6666-777777777777\",\"sandbox_scenario\":null,\"session_id\":\"22222222-3333-4444-5555-666666666666\",\"status\":\"In Progress\",\"timestamp\":1792159542,\"vendor_data\":\"user-123\",\"webhook_type\":\"status.updated\",\"workflow_id\":\"44444444-5555-6666-7777-888888888888\",\"workflow_version\":3}"}`)
+	client, mock := newMockClient(t, 200, "application/json", `{"uuid":"66666666-7777-8888-9999-000000000004","session_id":"22222222-3333-4444-5555-666666666666","request_url":"https://yourapp.com/webhooks/didit","response_status":200,"response_time_ms":151,"status":"In Progress","webhook_type":"status.updated","created_at":"2026-10-16T14:05:42.330981Z","request_header":"{\"Content-Type\": \"application/json\", \"X-Signature\": \"b8eb1e376517ee0cad8ba98ff7f8fd35fc72eca231000963a96a335f82328835\", \"X-Signature-V2\": \"9efd2ce9ed1303e1d05273ef9608a59363ed9789a05253db4748b3e8e50cb109\", \"X-Signature-Simple\": \"bf3a9dc04b2c20ab539203b0cd5cca2a10f630bf62d8feb6d68d82af80f64774\", \"X-Timestamp\": \"1792159542\", \"User-Agent\": \"DiditWebhook/2.0 +https://didit.me\"}","request_body":"{\"application_id\":\"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\",\"created_at\":1792056057,\"environment\":\"live\",\"event_id\":\"33333333-4444-5555-6666-777777777777\",\"sandbox_scenario\":null,\"session_id\":\"22222222-3333-4444-5555-666666666666\",\"status\":\"In Progress\",\"timestamp\":1792159542,\"vendor_data\":\"user-123\",\"webhook_type\":\"status.updated\",\"workflow_id\":\"44444444-5555-6666-7777-888888888888\",\"workflow_version\":3}","request_body_as_sent":true}`)
 	res, err := client.Webhooks.Destinations.ResendDelivery(context.Background(), "destination-uuid-1", "delivery-uuid-1")
 	if err != nil {
 		t.Fatal(err)
@@ -143,7 +143,7 @@ func TestWebhooksDestinationsResendDelivery(t *testing.T) {
 	req := mock.single(t)
 	req.expect(t, "POST", "/v3/webhook/destinations/destination-uuid-1/deliveries/delivery-uuid-1/resend/")
 	req.expectAPIKey(t)
-	expectFields(t, res.JSON, []string{"uuid", "session_id", "request_url", "response_status", "response_time_ms", "status", "webhook_type", "created_at", "request_header", "request_body"})
+	expectFields(t, res.JSON, []string{"uuid", "session_id", "request_url", "response_status", "response_time_ms", "status", "webhook_type", "created_at", "request_header", "request_body", "request_body_as_sent"})
 }
 
 func TestWebhooksDestinationsRetrieve(t *testing.T) {
@@ -175,7 +175,7 @@ func TestWebhooksDestinationsRetrieveAnalytics(t *testing.T) {
 }
 
 func TestWebhooksDestinationsRetrieveDelivery(t *testing.T) {
-	client, mock := newMockClient(t, 200, "application/json", `{"uuid":"66666666-7777-8888-9999-000000000001","session_id":"22222222-3333-4444-5555-666666666666","request_url":"https://yourapp.com/webhooks/didit","response_status":503,"response_time_ms":412,"status":"In Progress","webhook_type":"status.updated","created_at":"2026-10-15T09:21:18.412345Z","request_header":"{\"Content-Type\": \"application/json\", \"X-Signature\": \"a5e02a03404e1337a0198e6be15d34abbd053c658a0e51e5d0e78554213ef29b\", \"X-Signature-V2\": \"927e7cb770c94ce745939bff73f04aa200015f3bc64795ba46c2aaf78a6cedc5\", \"X-Signature-Simple\": \"e37b0d4c716c72bb5ae7127b9cc455d28ab4686e9e22312b4ec2327409a73302\", \"X-Timestamp\": \"1792056078\", \"User-Agent\": \"DiditWebhook/2.0 +https://didit.me\"}","request_body":"{\"application_id\":\"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\",\"created_at\":1792056057,\"environment\":\"live\",\"event_id\":\"33333333-4444-5555-6666-777777777777\",\"sandbox_scenario\":null,\"session_id\":\"22222222-3333-4444-5555-666666666666\",\"status\":\"In Progress\",\"timestamp\":1792056078,\"vendor_data\":\"user-123\",\"webhook_type\":\"status.updated\",\"workflow_id\":\"44444444-5555-6666-7777-888888888888\",\"workflow_version\":3}"}`)
+	client, mock := newMockClient(t, 200, "application/json", `{"uuid":"66666666-7777-8888-9999-000000000001","session_id":"22222222-3333-4444-5555-666666666666","request_url":"https://yourapp.com/webhooks/didit","response_status":503,"response_time_ms":412,"status":"In Progress","webhook_type":"status.updated","created_at":"2026-10-15T09:21:18.412345Z","request_header":"{\"Content-Type\": \"application/json\", \"X-Signature\": \"a5e02a03404e1337a0198e6be15d34abbd053c658a0e51e5d0e78554213ef29b\", \"X-Signature-V2\": \"927e7cb770c94ce745939bff73f04aa200015f3bc64795ba46c2aaf78a6cedc5\", \"X-Signature-Simple\": \"e37b0d4c716c72bb5ae7127b9cc455d28ab4686e9e22312b4ec2327409a73302\", \"X-Timestamp\": \"1792056078\", \"User-Agent\": \"DiditWebhook/2.0 +https://didit.me\"}","request_body":"{\"application_id\":\"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\",\"created_at\":1792056057,\"environment\":\"live\",\"event_id\":\"33333333-4444-5555-6666-777777777777\",\"sandbox_scenario\":null,\"session_id\":\"22222222-3333-4444-5555-666666666666\",\"status\":\"In Progress\",\"timestamp\":1792056078,\"vendor_data\":\"user-123\",\"webhook_type\":\"status.updated\",\"workflow_id\":\"44444444-5555-6666-7777-888888888888\",\"workflow_version\":3}","request_body_as_sent":true}`)
 	res, err := client.Webhooks.Destinations.RetrieveDelivery(context.Background(), "destination-uuid-1", "delivery-uuid-1")
 	if err != nil {
 		t.Fatal(err)
@@ -183,7 +183,7 @@ func TestWebhooksDestinationsRetrieveDelivery(t *testing.T) {
 	req := mock.single(t)
 	req.expect(t, "GET", "/v3/webhook/destinations/destination-uuid-1/deliveries/delivery-uuid-1/")
 	req.expectAPIKey(t)
-	expectFields(t, res.JSON, []string{"uuid", "session_id", "request_url", "response_status", "response_time_ms", "status", "webhook_type", "created_at", "request_header", "request_body"})
+	expectFields(t, res.JSON, []string{"uuid", "session_id", "request_url", "response_status", "response_time_ms", "status", "webhook_type", "created_at", "request_header", "request_body", "request_body_as_sent"})
 }
 
 func TestWebhooksDestinationsUpdate(t *testing.T) {

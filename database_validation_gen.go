@@ -20,7 +20,9 @@ type DatabaseValidationService struct {
 //
 // Validate a person's identity data against official government and registry
 // sources - CPF in Brazil, RENAPER in Argentina, DNI registries in Spain and
-// Peru, INE in Mexico, and 100+ more services across 60+ countries.
+// Peru, INE in Mexico, and 100+ more live services across 41 countries plus a
+// Global group of multi-country sources (more countries are activated on
+// demand).
 //
 // **Service selection.** Each country exposes one or more catalog services
 // identified by a `service_id` (e.g. `bra_cpf`, `arg_renaper`,
@@ -78,11 +80,17 @@ type DatabaseValidationService struct {
 // returns `400` with `validation_errors` if every unanswered attempt explicitly
 // refused the input (`provider_rejected_input`, `retryable: false`). Correct
 // the input before trying again. Otherwise it returns `502` with
-// `validation_errors` (`empty_provider_response`, `retryable: true`), including
-// mixed input rejection and unavailable fallback attempts; nothing is billed (a
-// session is still recorded with status `Not Finished` when
-// `save_api_request=true`). When only some services fail, the `200` response
-// carries their failures in `database_validation.errors`.
+// `validation_errors`. When every attempt was refused and at least one source
+// answered but rejected the values it was sent (`provider_invalid_input`,
+// `provider_validation_error`), correct the input: retrying the same values
+// cannot succeed. When a source did not answer (`empty_provider_response`,
+// `retryable: true`), try again later. Nothing is billed (a session is still
+// recorded with status `Not Finished` when `save_api_request=true`). When only
+// some services fail, the `200` response leaves them out of `services_used`,
+// and `database_validation.errors` carries reasons for some of them (a source
+// that returned nothing, refused to run the query, or rejected the values it
+// was sent) but is not a complete list: compare the services you requested with
+// `services_used` to find every one that returned no result.
 //
 // **Sandbox.** Keys from sandbox applications skip the registry calls and
 // billing and return a static `full_match` response - the sandbox payload
@@ -173,8 +181,11 @@ type DatabaseValidationValidateParams struct {
 	DateOfBirth Opt[string] `json:"date_of_birth"`
 
 	// Government-issued unique personal identifier. Used by: CHL (RUT), COL
-	// (Cédula), CRI, DOM, ECU, ESP (DNI/NIE), MEX (CURP), PAN (Cédula), PER (DNI),
-	// URY. Consider `identification_number` instead.
+	// (Cédula), CRI (after surrounding spaces are trimmed: a 9-digit cédula written
+	// `123456789`, `1-2345-6789` or `1 2345 6789`, or an 11-12 digit DIMEX; any
+	// other spelling is refused with `400` before a lookup), DOM, ECU, ESP
+	// (DNI/NIE), MEX (CURP), PAN (Cédula), PER (DNI), URY. Consider
+	// `identification_number` instead.
 	PersonalNumber Opt[string] `json:"personal_number"`
 
 	// Tax identification number. Used by: BRA (CPF, 11 digits). Consider
@@ -425,10 +436,16 @@ type DatabaseValidationValidateParams struct {
 	CountryOfResidence Opt[string] `json:"country_of_residence"`
 
 	// What a `partial_match` does to `database_validation.status`. Defaults to
-	// `NO_ACTION` (status stays `Approved`, with a warning). When the registry
-	// confirmed the identification number but returned a different name,
-	// `NO_ACTION` answers `In Review` instead of `Approved`; `DECLINE` still
-	// declines.
+	// `NO_ACTION` (the partial-match warning does not change the status). When the
+	// partial-match warning carries a name mismatch from a registry that returns
+	// the holder's own name (`per_dni` or `bra_cpf` confirmed the identification
+	// number but returned a different name), `NO_ACTION` sends it to review
+	// instead; otherwise `NO_ACTION` records the warning without changing the
+	// status. A name so different that the aggregate `match_type` is `no_match`
+	// raises the no-match warning instead, which follows `no_match_action`. The
+	// final status still follows every other warning in the response (an
+	// inconclusive or unavailable service can send it to `In Review`). `DECLINE`
+	// still declines.
 	PartialMatchAction Opt[DatabaseValidationValidateParamsPartialMatchAction] `json:"partial_match_action"`
 
 	// What a `no_match` does to `database_validation.status`. Defaults to
@@ -500,10 +517,16 @@ const (
 )
 
 // DatabaseValidationValidateParamsPartialMatchAction: What a `partial_match`
-// does to `database_validation.status`. Defaults to `NO_ACTION` (status stays
-// `Approved`, with a warning). When the registry confirmed the identification
-// number but returned a different name, `NO_ACTION` answers `In Review` instead
-// of `Approved`; `DECLINE` still declines.
+// does to `database_validation.status`. Defaults to `NO_ACTION` (the
+// partial-match warning does not change the status). When the partial-match
+// warning carries a name mismatch from a registry that returns the holder's own
+// name (`per_dni` or `bra_cpf` confirmed the identification number but returned
+// a different name), `NO_ACTION` sends it to review instead; otherwise
+// `NO_ACTION` records the warning without changing the status. A name so
+// different that the aggregate `match_type` is `no_match` raises the no-match
+// warning instead, which follows `no_match_action`. The final status still
+// follows every other warning in the response (an inconclusive or unavailable
+// service can send it to `In Review`). `DECLINE` still declines.
 //
 // DatabaseValidationValidateParamsPartialMatchAction is a string with known
 // values below. The set is open: other values may appear and never cause an
@@ -571,7 +594,10 @@ type DatabaseValidationValidateResponseDatabaseValidation struct {
 	// back `REGISTRY_UNAVAILABLE` or `INCONCLUSIVE`, or a service whose
 	// `INCONCLUSIVE` must not be approved silently (South Africa vehicle ownership,
 	// for example) is inconclusive while another service matched - or when the
-	// registry confirmed the identification number but returned a different name.
+	// partial-match warning carries a name mismatch from a registry that returns
+	// the holder's own name (`per_dni` or `bra_cpf` confirmed the identification
+	// number but returned a different name; when the aggregate `match_type` is
+	// `no_match`, the no-match warning and `no_match_action` apply instead).
 	// `Approved` otherwise, including a request in which no service compared a
 	// field and no warning applies (an outcome-only screening with no hit) and a
 	// lone `DOCUMENT_NOT_FOUND` sent with `no_match_action: NO_ACTION`. A request
@@ -615,22 +641,56 @@ type DatabaseValidationValidateResponseDatabaseValidation struct {
 	// per-service objects (`service_id`, `service_name`, `validation`,
 	// `outcome_code`, `outcome_detail`, `source_data`). **`false`:** a single flat
 	// object merging the field-level results of all services (`{"full_name":
-	// "full_match", ...}`).
+	// "full_match", ...}`). For Costa Rica (`cri_cedula`), a DIMEX or a cédula the
+	// electoral roll does not hold is looked up in the national taxpayer registry.
+	// When it holds the number, `source_data` carries the holder's `full_name` from
+	// the registry and `identification_number`, the identifier used for the lookup
+	// (no separate `first_name` or `last_name`). When neither register holds it,
+	// the service ends `INCONCLUSIVE` with empty `source_data`: the check goes to
+	// review and is not billed. It can also end `INVALID_DOCUMENT_FORMAT` (the
+	// registry rejected the number) or `REGISTRY_UNAVAILABLE` (no answer, not
+	// billed).
 	Validations any `json:"validations"`
 
 	// `DATABASE_VALIDATION_NO_MATCH` or `DATABASE_VALIDATION_PARTIAL_MATCH` when
-	// applicable; empty on a full match.
+	// applicable. A full match can still carry warnings: the partial-match warning
+	// when `per_dni` or `bra_cpf` confirmed the number under another holder's name
+	// while another service matched in full, or a warning about another service's
+	// superseded-document or unconfirmed answer.
 	Warnings []DatabaseValidationValidateResponseDatabaseValidationWarnings `json:"warnings"`
 
-	// Present only when some (but not all) selected services failed. Each entry
-	// carries `service_id`, `code`, `message`, and `retryable`. A service reported
-	// here is absent from `validations` and `services_used`, and is not billed.
-	// This array is the only place it appears, so inspect it even when `status` is
-	// `Approved`.
+	// Present when a selected service returned no result while another one did, so
+	// inspect it even when `status` is `Approved`. Each entry carries `service_id`,
+	// `code` and `message`. An entry for a source that returned nothing
+	// (`empty_provider_response`, `retryable: true`) or refused to run the query
+	// (`provider_rejected_input`, `retryable: false`) also carries `retryable`. An
+	// entry for a source that answered but rejected the values it was sent
+	// (`provider_invalid_input`, `provider_validation_error`) carries no
+	// `retryable`: correct the input, because the same values cannot succeed, and
+	// note that the fields that source compared can still appear in `validations`.
+	// The list is not complete, because depending on the request a failed service
+	// can be left out of it: to find every selected service that returned no
+	// result, compare the services you requested with `services_used` (returned
+	// when the request sends `services`). A service missing from `services_used` is
+	// not billed.
 	Errors []DatabaseValidationValidateResponseDatabaseValidationErrors `json:"errors"`
 
-	// Catalog ids of the services that returned a billable result. **Only present
-	// when the request explicitly sent `services`.**
+	// Catalog ids of the services that returned a result. A selected service that
+	// returned none is absent: compare the services you requested with this list to
+	// find every one of them, because `errors` on a `200` is not a complete list.
+	// `errors` carries reasons such as a source that returned nothing
+	// (`empty_provider_response`, `retryable: true`), one that refused to run the
+	// query (`provider_rejected_input`, `retryable: false`) or one that answered
+	// but rejected the values it was sent (`provider_invalid_input`,
+	// `provider_validation_error`), but depending on the request it can leave a
+	// failed service out. When no selected service returns a usable result, the
+	// `400` or `502` answer lists every reason in `validation_errors`. A listed
+	// service can still carry an unavailable, unbilled outcome
+	// (`REGISTRY_UNAVAILABLE`) in `validations`. Being listed is not the same as
+	// being billed: an `INCONCLUSIVE` from a source that does not hold everyone is
+	// listed and not charged, and the Database Validation pricing page lists which
+	// outcomes are charged. **Only present when the request explicitly sent
+	// `services`.**
 	ServicesUsed []string `json:"services_used"`
 
 	// Fraction (0.0-1.0) of attempted services that produced a full match (on the
@@ -665,7 +725,10 @@ func (r *DatabaseValidationValidateResponseDatabaseValidation) UnmarshalJSON(dat
 // came back `REGISTRY_UNAVAILABLE` or `INCONCLUSIVE`, or a service whose
 // `INCONCLUSIVE` must not be approved silently (South Africa vehicle ownership,
 // for example) is inconclusive while another service matched - or when the
-// registry confirmed the identification number but returned a different name.
+// partial-match warning carries a name mismatch from a registry that returns
+// the holder's own name (`per_dni` or `bra_cpf` confirmed the identification
+// number but returned a different name; when the aggregate `match_type` is
+// `no_match`, the no-match warning and `no_match_action` apply instead).
 // `Approved` otherwise, including a request in which no service compared a
 // field and no warning applies (an outcome-only screening with no hit) and a
 // lone `DOCUMENT_NOT_FOUND` sent with `no_match_action: NO_ACTION`. A request

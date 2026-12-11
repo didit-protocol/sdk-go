@@ -283,16 +283,19 @@ func (r *WebhooksDestinationsService) RetrieveAnalytics(ctx context.Context, des
 
 // RetrieveDelivery: Get webhook destination delivery.
 //
-// Retrieve one delivery attempt to a webhook destination with the exact request
-// headers and JSON body Didit sent, the HTTP status your endpoint returned and
-// the response time. `request_header` and `request_body` are JSON text: parse
-// them to read the signature headers and the payload, for example to check your
-// [signature
-// verification](https://docs.didit.me/integration/webhooks#signature-verification)
-// against the destination's `secret_shared_key`. A delivery never contains the
-// signing secret, and Didit does not record your endpoint's response body. A
-// scoped API key needs `webhooks: read` and `decisions: read`; a key limited to
-// some workflows or to approved sessions cannot use this endpoint.
+// Retrieve one delivery attempt to a webhook destination with the request
+// headers and JSON body recorded for it, the HTTP status your endpoint returned
+// and the response time. `request_header` and `request_body` are JSON text:
+// parse them to read the signature headers and the payload, for example to
+// debug a recorded attempt. To authenticate an incoming request, verify the raw
+// bytes your endpoint received, never this copy; see [signature
+// verification](https://docs.didit.me/integration/webhooks#signature-verification).
+// Recompute `X-Signature-V2` from the body with the destination's
+// `secret_shared_key` only when `request_body_as_sent` is `true`. A delivery
+// never contains the signing secret, and Didit does not record your endpoint's
+// response body. A scoped API key needs `webhooks: read` and `decisions: read`;
+// a key limited to some workflows or to approved sessions cannot use this
+// endpoint.
 //
 //	GET /v3/webhook/destinations/{destination_uuid}/deliveries/{delivery_uuid}/
 func (r *WebhooksDestinationsService) RetrieveDelivery(ctx context.Context, destinationUUID string, deliveryUUID string, opts ...option.RequestOption) (*WebhookDestinationDeliveryDetail, error) {
@@ -1265,7 +1268,8 @@ func (r *WebhookDestinationDelivery) UnmarshalJSON(data []byte) error {
 }
 
 // WebhookDestinationDeliveryDetail: One delivery attempt to a webhook
-// destination, with the exact request headers and body Didit sent.
+// destination, with the request headers and body recorded for it;
+// `request_body_as_sent` says whether the API shows them unchanged.
 type WebhookDestinationDeliveryDetail struct {
 	// Delivery ID, for the detail and resend calls.
 	UUID string `json:"uuid"`
@@ -1299,20 +1303,41 @@ type WebhookDestinationDeliveryDetail struct {
 	// When the delivery was created.
 	CreatedAt time.Time `json:"created_at"`
 
-	// JSON text (a string) of the request headers Didit sent: `Content-Type`,
-	// `X-Signature`, `X-Signature-V2`, `X-Signature-Simple`, `X-Timestamp` and
-	// `User-Agent`. Parse it with a JSON parser. It holds signatures, never the
-	// signing secret.
+	// JSON text (a string) of the request headers recorded for the attempt:
+	// `Content-Type`, `X-Signature`, `X-Signature-V2`, `X-Signature-Simple`,
+	// `X-Timestamp` and `User-Agent`. Parse it with a JSON parser. It holds
+	// signatures, never the signing secret. When the body shown was rewritten (a
+	// delivery recorded before an internal document name was removed from webhook
+	// payloads, or one whose biometric data was erased), the `X-Signature*` headers
+	// are left out, because they signed the body as sent. The signatures cover the
+	// body only, not headers such as `User-Agent`.
 	RequestHeader string `json:"request_header"`
 
-	// JSON text (a string) of the exact payload Didit sent, keys sorted, including
-	// `event_id` and `timestamp`. Parse it with a JSON parser; see [Payload
+	// JSON text (a string) of the payload recorded for the attempt, keys sorted,
+	// including `event_id` and `timestamp`, unless `request_body_as_sent` is
+	// `false`. Parse it with a JSON parser; see [Payload
 	// shape](https://docs.didit.me/integration/webhooks#payload-shape). For a
 	// scoped key without `media: read`, media URLs inside it are `null`; without
-	// `sessions: write`, session tokens and hosted verification links are `null`. A
-	// body changed that way no longer matches its signatures. Didit does not record
-	// the response body your endpoint returned.
+	// `sessions: write`, session tokens and hosted verification links are `null`;
+	// `request_body_as_sent` is then `false` and the copy cannot verify the
+	// original full payload. Didit does not record the response body your endpoint
+	// returned.
 	RequestBody string `json:"request_body"`
+
+	// `true` when the API shows the recorded `request_body` and `request_header`
+	// unchanged. It does not show that your endpoint received the request (a queued
+	// attempt has not been sent yet, and sandbox example deliveries are never
+	// sent), and the signatures cover the body only, not headers such as
+	// `User-Agent`. `false` when the body shown was rewritten after it was sent, so
+	// the copy cannot verify the original full payload: for a delivery recorded
+	// before an internal document name was removed from webhook payloads (its
+	// `X-Signature*` headers are left out too), for a delivery whose biometric data
+	// was erased afterwards (its `X-Signature*` headers are left out too), and for
+	// a scoped key whose permissions null media URLs or session links inside it
+	// (the signature headers stay, and `X-Signature-Simple` can still match, but it
+	// cannot authenticate the redacted body). Verify signatures against the raw
+	// bytes your endpoint received, never against this copy.
+	RequestBodyAsSent bool `json:"request_body_as_sent"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
