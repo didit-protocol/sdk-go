@@ -73,7 +73,11 @@ func (r *BankService) AccountCheck(ctx context.Context, params BankAccountCheckR
 // Cancels a link that is not completed yet; its url and token stop working.
 // Cancelling a link that is already cancelled, expired, failed or completed
 // answers `200` and returns it unchanged, so it is safe to repeat. A completed
-// link keeps its connection.
+// link keeps its connection. On a link created with
+// `allow_multiple_institutions` that already connected at least one bank,
+// cancelling, expiring or failing it completes it instead (`status`
+// `completed`, `bank.link.completed`, `connection_ids` of the banks already
+// connected): what the person shared is never undone.
 //
 //	POST /v3/bank/links/{id}/cancel/
 func (r *BankService) CancelLink(ctx context.Context, id string, opts ...option.RequestOption) (*BankLink, error) {
@@ -650,11 +654,14 @@ func (r *BankService) SimulateConnection(ctx context.Context, id string, params 
 // (`persona`) and how the link ends (`outcome`). The link goes through the same
 // completion code as a real bank sign-in, so the connection, its accounts, the
 // first sync and the `bank.*` webhooks happen exactly as they would for a real
-// person. Answers the link, so read `status` and `connection_id`.
+// person. Answers the link, so read `status`, `connection_id` and
+// `connection_ids`.
 //
 // `outcome` is `completed` (the default: the person agrees and the connection
-// is created), `cancelled` (the person leaves, the link ends `cancelled`),
-// `failed` (the link ends `failed`; `error_code` picks the reason,
+// is created), `cancelled` (the person leaves; the link ends `cancelled`, or
+// `completed` if a multi-bank link has already connected at least one bank),
+// `failed` (the link ends `failed`, or `completed` if a multi-bank link has
+// already connected at least one bank; `error_code` picks the reason,
 // `bank_unavailable` by default), `duplicate_conflict` (the person already has
 // a connection with the same bank), `reduced_grant` (the person shares less
 // than you asked for) or `renewal_login_mismatch` (a renewal with another bank
@@ -897,14 +904,22 @@ type BankLink struct {
 	Access BankLinkAccess `json:"access"`
 
 	// State of the link. `completed`, `cancelled`, `expired` and `failed` are
-	// final. A person who cancels or declines at the bank, whose bank cannot be
-	// reached or does not accept the sign-in, or who meets an unexpected error
-	// while the connection is completed, does not end the link: it stays `opened`
-	// and the person can try again. A first connection returns to the list of
-	// banks. A renewal returns to its own step, where the person can try the same
-	// bank again or choose Not now, which ends the link as `cancelled`. The link
-	// ends `failed` when the tries are used up (the fifth attempt at the bank) or
-	// when the failure cannot be fixed by trying again.
+	// final. If the last surviving bank of a link that is still open is erased, the
+	// link ends `cancelled` (`bank.link.cancelled`, `connection_ids` empty). A link
+	// that already completed stays `completed` after the erasure of its last bank,
+	// and its `connection_ids` falls back to `[connection_id]`. A person who
+	// cancels or declines at the bank, whose bank cannot be reached or does not
+	// accept the sign-in, or who meets an unexpected error while the connection is
+	// completed, does not end the link: it stays `opened` and the person can try
+	// again. A first connection returns to the list of banks. A renewal returns to
+	// its own step, where the person can try the same bank again or choose Not now,
+	// which ends the link as `cancelled`. The link ends `failed` when the tries are
+	// used up (the fifth attempt at the bank) or when the failure cannot be fixed
+	// by trying again - except on a multi-bank link (`allow_multiple_institutions:
+	// true`) that already connected at least one bank, where cancelling, expiring,
+	// exhausting tries or hitting an unrecoverable error on a later bank completes
+	// the link instead (`completed`, keeping every already-connected bank in
+	// `connection_ids`).
 	Status BankLinkStatus `json:"status"`
 
 	// The hosted page to send the person to. Returned only when the link is
@@ -922,6 +937,22 @@ type BankLink struct {
 	// The connection this link produced or renewed. `null` until the link
 	// completes, on every kind of link.
 	ConnectionID string `json:"connection_id"`
+
+	// Every connection the link produced, first one first. `[connection_id]` for a
+	// link that shares one bank; one per bank for a link created with
+	// `allow_multiple_institutions`. Empty until the link completes, and for an
+	// open link whose last surviving bank was erased (it ends `cancelled`). A
+	// completed link whose banks were all erased lists only `[connection_id]`, the
+	// first connection (a deleted one).
+	ConnectionIDs []string `json:"connection_ids"`
+
+	// Whether the person may share several banks through this link. A link that
+	// already connected a bank completes with what was shared when it is cancelled,
+	// expires or fails; erasing the last surviving bank of a link that is still
+	// open ends it `cancelled` (`bank.link.cancelled`, `connection_ids` empty), and
+	// a link that already completed stays `completed` with `connection_ids`
+	// `[connection_id]`.
+	AllowMultipleInstitutions bool `json:"allow_multiple_institutions"`
 
 	// The connection a renewal link (`mode: renew`) targets, set when the link is
 	// created; `null` on a link that renews nothing. Always present.
@@ -975,14 +1006,22 @@ const (
 )
 
 // BankLinkStatus: State of the link. `completed`, `cancelled`, `expired` and
-// `failed` are final. A person who cancels or declines at the bank, whose bank
-// cannot be reached or does not accept the sign-in, or who meets an unexpected
-// error while the connection is completed, does not end the link: it stays
-// `opened` and the person can try again. A first connection returns to the list
-// of banks. A renewal returns to its own step, where the person can try the
-// same bank again or choose Not now, which ends the link as `cancelled`. The
-// link ends `failed` when the tries are used up (the fifth attempt at the bank)
-// or when the failure cannot be fixed by trying again.
+// `failed` are final. If the last surviving bank of a link that is still open
+// is erased, the link ends `cancelled` (`bank.link.cancelled`, `connection_ids`
+// empty). A link that already completed stays `completed` after the erasure of
+// its last bank, and its `connection_ids` falls back to `[connection_id]`. A
+// person who cancels or declines at the bank, whose bank cannot be reached or
+// does not accept the sign-in, or who meets an unexpected error while the
+// connection is completed, does not end the link: it stays `opened` and the
+// person can try again. A first connection returns to the list of banks. A
+// renewal returns to its own step, where the person can try the same bank again
+// or choose Not now, which ends the link as `cancelled`. The link ends `failed`
+// when the tries are used up (the fifth attempt at the bank) or when the
+// failure cannot be fixed by trying again - except on a multi-bank link
+// (`allow_multiple_institutions: true`) that already connected at least one
+// bank, where cancelling, expiring, exhausting tries or hitting an
+// unrecoverable error on a later bank completes the link instead (`completed`,
+// keeping every already-connected bank in `connection_ids`).
 //
 // BankLinkStatus is a string with known values below. The set is open: other
 // values may appear and never cause an error.
@@ -1309,6 +1348,16 @@ type BankLinkCreateRequest struct {
 	// person can try again (and ends `failed` with `bank_unavailable` if retries
 	// are exhausted).
 	AcceptReducedGrant Opt[bool] `json:"accept_reduced_grant"`
+
+	// Let the person share more than one bank through this link (at most 10, each
+	// billed on its own: the link's quote applies to each bank). Each connected
+	// bank keeps the link open until the person chooses Done sharing, and the link
+	// then completes with every connection (`connection_ids`). `connection_id`
+	// stays the first bank. Not for `mode: renew`. Default `false`: the link
+	// completes after one bank. If the last surviving bank of a link that is still
+	// open is erased, the link ends `cancelled` (`bank.link.cancelled`,
+	// `connection_ids` empty); a link that already completed stays `completed`.
+	AllowMultipleInstitutions Opt[bool] `json:"allow_multiple_institutions"`
 
 	// Sandbox applications only: picks the Didit Test Bank customer. A live
 	// application that sends it, with any key, answers `400 invalid_request` with
@@ -2195,7 +2244,9 @@ const (
 
 // BankInstitutionSummary: The bank a connection or link is for.
 type BankInstitutionSummary struct {
-	// Didit's identifier of the bank, a stable slug. Use it as `institution_id`.
+	// Didit's identifier of the bank, a stable slug. Use it as `institution_id`. A
+	// bank published earlier under a slug that carried a supplier's name is
+	// returned as a neutral alias; the earlier id is still accepted as input.
 	ID string `json:"id"`
 
 	// The bank's name.
@@ -2789,7 +2840,10 @@ func (r *BankCoverageCountry) UnmarshalJSON(data []byte) error {
 // capability data, refreshed daily; a value never observed is `null`, not a
 // guess.
 type BankInstitution struct {
-	// Didit's identifier of the bank, a stable slug.
+	// Didit's identifier of the bank, a stable slug. A bank published earlier under
+	// a slug that carried a supplier's name is returned as a neutral alias (the
+	// same bank, a slug ending in a short hex digest); the earlier id is still
+	// accepted wherever `institution_id` is sent, and the alias is the id to store.
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Country string `json:"country"`
