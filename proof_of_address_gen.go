@@ -47,11 +47,12 @@ type ProofOfAddressService struct {
 // **Decision logic.** `status` is `Approved` unless at least one warning
 // resolves to a decline. Hard failures always decline:
 // `MISSING_ADDRESS_INFORMATION`, `POA_DOCUMENT_EXPIRED`,
-// `INVALID_DOCUMENT_TYPE`, `UNABLE_TO_VALIDATE_DOCUMENT_AGE`, plus
-// `UNABLE_TO_EXTRACT_ISSUE_DATE` and `POA_NAME_NOT_DETECTED` (not configurable
-// on this endpoint). Five risk groups are configurable per request via the
-// `poa_*_action` options (`DECLINE` or `NO_ACTION`, all defaulting to
-// `DECLINE`). `POA_DOCUMENT_NOT_SUPPORTED_FOR_APPLICATION` and
+// `INVALID_DOCUMENT_TYPE`, `UNABLE_TO_VALIDATE_DOCUMENT_AGE`,
+// `FUTURE_ISSUE_DATE`, plus `UNABLE_TO_EXTRACT_ISSUE_DATE` and
+// `POA_NAME_NOT_DETECTED` (not configurable on this endpoint). Five risk groups
+// are configurable per request via the `poa_*_action` options (`DECLINE` or
+// `NO_ACTION`, all defaulting to `DECLINE`).
+// `POA_DOCUMENT_NOT_SUPPORTED_FOR_APPLICATION` and
 // `UNPARSABLE_OR_INVALID_ADDRESS` are informational on this endpoint and never
 // decline. A document that cannot be processed at all returns `400`; a readable
 // but problematic document returns `200` with `status: "Declined"` - always
@@ -83,9 +84,9 @@ type ProofOfAddressService struct {
 // **Rate limit.** Shared write budget of 300 requests/min per API key across
 // all POST/PATCH/DELETE endpoints; exceeding it returns `429`.
 //
-// Note: `FUTURE_ISSUE_DATE` and `POOR_DOCUMENT_QUALITY` exist in workflow
-// sessions but are never produced by this standalone endpoint - a future-dated
-// document is not auto-declined here.
+// Note: `POOR_DOCUMENT_QUALITY` is never produced by this standalone endpoint.
+// A document whose extracted or fallback issue date is more than 7 days in the
+// future is auto-declined with `FUTURE_ISSUE_DATE`.
 //
 //	POST /v3/poa/
 func (r *ProofOfAddressService) Verify(ctx context.Context, params ProofOfAddressVerifyParams, opts ...option.RequestOption) (*ProofOfAddressVerifyResponse, error) {
@@ -368,8 +369,16 @@ type ProofOfAddressVerifyResponsePOA struct {
 	// `ISSUER_NOT_IDENTIFIED`.
 	Issuer string `json:"issuer"`
 
-	// Document issue date (`YYYY-MM-DD`). `null` when it could not be extracted -
-	// that declines with `UNABLE_TO_EXTRACT_ISSUE_DATE` on this endpoint.
+	// Document issue date (`YYYY-MM-DD`). When a utility bill, bank statement, or
+	// other POA document omits an explicit issuance date, falls back in order to
+	// the billing/service/statement period end date (or the commencement/effective
+	// date on a lease, rental, or insurance agreement), the first day of the
+	// billing/reference month (`YYYY-MM-01`), or (for utility bills only) a
+	// conservative estimate 30 days before the payment due date. `null` when no
+	// usable date could be extracted (declines with `UNABLE_TO_EXTRACT_ISSUE_DATE`,
+	// or `FUTURE_ISSUE_DATE` when a fallback date is more than 7 days in the
+	// future; an explicit issue date more than 7 days in the future also declines
+	// with `FUTURE_ISSUE_DATE`).
 	IssueDate string `json:"issue_date"`
 
 	// Explicit expiry/validity date printed on the document, when present.
@@ -533,10 +542,10 @@ func (r *ProofOfAddressVerifyResponsePOAExtraFields) UnmarshalJSON(data []byte) 
 type ProofOfAddressVerifyResponsePOAWarnings struct {
 	// Machine-readable risk code. Always-decline: `MISSING_ADDRESS_INFORMATION`,
 	// `POA_DOCUMENT_EXPIRED`, `INVALID_DOCUMENT_TYPE`,
-	// `UNABLE_TO_VALIDATE_DOCUMENT_AGE`, plus `UNABLE_TO_EXTRACT_ISSUE_DATE` and
-	// `POA_NAME_NOT_DETECTED` (fixed to decline on this endpoint). Governed by
-	// request options: `NAME_MISMATCH_WITH_PROVIDED` /
-	// `ADDRESS_MISMATCH_WITH_PROVIDED` / `POA_COUNTRY_MISMATCH_WITH_PROVIDED`
+	// `UNABLE_TO_VALIDATE_DOCUMENT_AGE`, `FUTURE_ISSUE_DATE`, plus
+	// `UNABLE_TO_EXTRACT_ISSUE_DATE` and `POA_NAME_NOT_DETECTED` (fixed to decline
+	// on this endpoint). Governed by request options: `NAME_MISMATCH_WITH_PROVIDED`
+	// / `ADDRESS_MISMATCH_WITH_PROVIDED` / `POA_COUNTRY_MISMATCH_WITH_PROVIDED`
 	// (`poa_address_mismatch_action`), `POOR_DOCUMENT_QUALITY` (never produced by
 	// this endpoint) / `DOCUMENT_METADATA_MISMATCH` (`poa_document_issues_action`),
 	// `SUSPECTED_DOCUMENT_MANIPULATION` and
