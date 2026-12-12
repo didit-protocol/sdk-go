@@ -66,6 +66,21 @@ func TestPricingKYBRegistry(t *testing.T) {
 	_ = res
 }
 
+func TestPricingPhoneVerification(t *testing.T) {
+	client, mock := newMockClient(t, 200, "application/json", `{"ES":{"name":"Spain","channels":{"sms":{"available":true,"price_usd":"0.0482","price_eur":"0.0445"},"whatsapp":{"available":true,"price_usd":"0.0380","price_eur":"0.0351"},"telegram":{"available":true,"price_usd":"0.0300","price_eur":"0.0277"},"viber":{"available":true,"price_usd":"0.0276","price_eur":"0.0255"},"voice":{"available":true,"price_usd":"0.1175","price_eur":"0.1085"}},"messages":{"sms_per_segment":{"price_usd":"0.0407","price_eur":"0.0376"},"whatsapp_per_message":{"price_usd":"0.0240","price_eur":"0.0222"}}},"LI":{"name":"Liechtenstein","channels":{"sms":{"available":false,"price_usd":null,"price_eur":null},"whatsapp":{"available":false,"price_usd":null,"price_eur":null},"telegram":{"available":true,"price_usd":"0.0300","price_eur":"0.0277"},"viber":{"available":true,"price_usd":"0.0276","price_eur":"0.0255"}},"messages":{"sms_per_segment":{"price_usd":null,"price_eur":null},"whatsapp_per_message":{"price_usd":"0.0117","price_eur":"0.0108"}}}}`)
+	var params didit.PricingPhoneVerificationParams
+	params.IfNoneMatch = didit.String("value")
+	res, err := client.Pricing.PhoneVerification(context.Background(), params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := mock.single(t)
+	req.expect(t, "GET", "/v3/organization/phone-verification-pricing/")
+	req.expectNoCredentials(t)
+	req.expectHeader(t, "If-None-Match", "value")
+	_ = res
+}
+
 func TestPricingPriceBook(t *testing.T) {
 	client, mock := newMockClient(t, 200, "application/json", `{"currency":"USD","plans":[{"key":"free","price_usd_month":"0.00","price_usd_year":null,"discount_percent":0,"transactions_included_per_month":1000},{"key":"growth","price_usd_month":"99.00","price_usd_year":"1128.00","discount_percent":4,"transactions_included_per_month":10000},{"key":"scale","price_usd_month":"299.00","price_usd_year":"3408.00","discount_percent":10,"transactions_included_per_month":100000},{"key":"enterprise","price_usd_month":null,"price_usd_year":null,"discount_percent":null,"transactions_included_per_month":null}],"white_label_usd":"0.10","messages_fee_usd":"0.02","message_fee_usd_by_channel":{"sms":"0.02","whatsapp":"0.004"},"lines":[{"key":"message_email","product":"identity","feature":"email","unit":"message","list_price_usd":"0.02"}]}`)
 	var params didit.PricingPriceBookParams
