@@ -247,6 +247,7 @@ switch e := event.(type) {
 case *webhook.StatusUpdatedEvent:            // status.updated: e.SessionID, e.Status, e.Decision
 case *webhook.TransactionStatusUpdatedEvent: // transaction.status.updated: e.TransactionID, e.Status, e.Score
 case *webhook.TravelRuleStatusUpdatedEvent:  // travel_rule.status.updated
+case *webhook.WalletAlertTriggeredEvent:     // wallet.alert.triggered: e.AlertEvent, e.WalletAddress, e.RiskScore
 case *webhook.BankConnectionCreatedEvent:    // bank.connection.created: e.ConnectionID, e.InitialStatus
 case *webhook.BankLinkCompletedEvent:        // bank.link.completed: e.LinkID, e.ConnectionID, e.RenewsConnectionID
 case *webhook.BankConnectionUpdatedEvent:    // bank.connection.updated: e.RevocationStatus, or e.StatusReason and e.EndsAt
