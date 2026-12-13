@@ -458,6 +458,12 @@ type BankLinkFields struct {
 	// the link completes. An older failed renewal, stored before
 	// RenewsConnectionID existed, may carry its target connection here.
 	ConnectionID string
+	// ConnectionIDs is every connection the link produced, first one first:
+	// one per bank on a link created with allow_multiple_institutions, and
+	// [ConnectionID] on a link that shares one bank. It is nil until the link
+	// completes and on events stored before the field existed; use
+	// ConnectionID then.
+	ConnectionIDs []string
 	// RenewsConnectionID is the connection a renew link targets, set from the
 	// link's creation. It is empty on a link that renews nothing and on events
 	// stored before the field existed. To correlate a link event with a

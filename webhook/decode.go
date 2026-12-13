@@ -227,6 +227,7 @@ func bankLinkFields(body map[string]any) BankLinkFields {
 		LinkID:             stringField(data, "link_id"),
 		Status:             BankLinkStatus(stringField(data, "status")),
 		ConnectionID:       stringField(data, "connection_id"),
+		ConnectionIDs:      stringsField(data, "connection_ids"),
 		RenewsConnectionID: stringField(data, "renews_connection_id"),
 		CheckID:            stringField(data, "check_id"),
 		ErrorCode:          BankLinkErrorCode(stringField(data, "error_code")),
@@ -285,6 +286,19 @@ func stringField(body map[string]any, key string) string {
 		}
 	}
 	return ""
+}
+
+// stringsField returns an array of strings field. Items that are not
+// strings are skipped; a missing, null or empty array gives nil.
+func stringsField(body map[string]any, key string) []string {
+	items, _ := body[key].([]any)
+	var out []string
+	for _, item := range items {
+		if s, ok := item.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // intField returns an integer field: a JSON integer, an integral float or a

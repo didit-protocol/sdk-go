@@ -528,19 +528,22 @@ func TestBankLinkEvents(t *testing.T) {
 		errorCode  webhook.BankLinkErrorCode
 		connection string
 		check      string
+		// connections is connection_ids; an empty array reads as nil.
+		connections []string
 	}{
-		{webhook.TypeBankLinkCompleted, "bbbbbbbb-0000-4000-8000-000000000001", webhook.BankLinkStatusCompleted, "", bankConnectionID, bankCheckID},
-		{webhook.TypeBankLinkCancelled, "bbbbbbbb-0000-4000-8000-000000000002", webhook.BankLinkStatusCancelled, "", "", ""},
-		{webhook.TypeBankLinkExpired, "bbbbbbbb-0000-4000-8000-000000000003", webhook.BankLinkStatusExpired, "", "", ""},
-		{webhook.TypeBankLinkFailed, "bbbbbbbb-0000-4000-8000-000000000004", webhook.BankLinkStatusFailed, webhook.BankLinkErrorCodeDuplicateConflict, "", ""},
+		{webhook.TypeBankLinkCompleted, "bbbbbbbb-0000-4000-8000-000000000001", webhook.BankLinkStatusCompleted, "", bankConnectionID, bankCheckID, []string{bankConnectionID}},
+		{webhook.TypeBankLinkCancelled, "bbbbbbbb-0000-4000-8000-000000000002", webhook.BankLinkStatusCancelled, "", "", "", nil},
+		{webhook.TypeBankLinkExpired, "bbbbbbbb-0000-4000-8000-000000000003", webhook.BankLinkStatusExpired, "", "", "", nil},
+		{webhook.TypeBankLinkFailed, "bbbbbbbb-0000-4000-8000-000000000004", webhook.BankLinkStatusFailed, webhook.BankLinkErrorCodeDuplicateConflict, "", "", nil},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.typ), func(t *testing.T) {
 			f := bankLinkFieldsOf(t, bankEvent(t, tt.typ))
 			want := webhook.BankLinkFields{
-				LinkID: tt.link, Status: tt.status, ConnectionID: tt.connection, CheckID: tt.check, ErrorCode: tt.errorCode,
+				LinkID: tt.link, Status: tt.status, ConnectionID: tt.connection, ConnectionIDs: tt.connections,
+				CheckID: tt.check, ErrorCode: tt.errorCode,
 			}
-			if f != want {
+			if !reflect.DeepEqual(f, want) {
 				t.Fatalf("fields = %+v, want %+v", f, want)
 			}
 		})
@@ -594,17 +597,52 @@ func TestBankLinkRenewsConnection(t *testing.T) {
 		// A link event with no renews_connection_id key at all.
 		{string(webhook.TypeBankLinkCompleted), webhook.BankLinkFields{
 			LinkID: "bbbbbbbb-0000-4000-8000-000000000001", Status: webhook.BankLinkStatusCompleted,
-			ConnectionID: bankConnectionID, CheckID: bankCheckID,
+			ConnectionID: bankConnectionID, ConnectionIDs: []string{bankConnectionID}, CheckID: bankCheckID,
 		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.key, func(t *testing.T) {
 			f := bankLinkFieldsOf(t, bankCase(t, tt.key))
-			if f != tt.want {
+			if !reflect.DeepEqual(f, tt.want) {
 				t.Fatalf("fields = %+v, want %+v", f, tt.want)
 			}
 			if got := correlate(f); got != bankConnectionID {
 				t.Fatalf("correlated connection = %q", got)
+			}
+		})
+	}
+}
+
+// TestBankLinkConnectionIDs: a link that shares several banks lists every
+// connection in connection_ids, first one first, with connection_id the first;
+// events stored before connection_ids existed leave it nil; items that are
+// not strings are skipped.
+func TestBankLinkConnectionIDs(t *testing.T) {
+	const second = "cccccccc-0000-4000-8000-000000000002"
+	f := bankLinkFieldsOf(t, bankCase(t, "bank.link.completed#multiple_institutions"))
+	if f.ConnectionID != bankConnectionID || !reflect.DeepEqual(f.ConnectionIDs, []string{bankConnectionID, second}) {
+		t.Fatalf("fields = %+v", f)
+	}
+	for _, key := range []string{"bank.link.completed#renewal", "bank.link.completed#new_connection", "bank.link.failed#older_renewal"} {
+		if f := bankLinkFieldsOf(t, bankCase(t, key)); f.ConnectionIDs != nil {
+			t.Fatalf("%s: ConnectionIDs = %#v, want nil", key, f.ConnectionIDs)
+		}
+	}
+	for name, ids := range map[string]any{
+		"null":         nil,
+		"not an array": "cccccccc-0000-4000-8000-000000000001",
+		"mixed items":  []any{bankConnectionID, 7, nil, second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			data := map[string]any{"link_id": "bbbbbbbb-0000-4000-8000-000000000001", "status": "completed", "connection_ids": ids}
+			ev := verifyPayload(t, with(envelope(string(webhook.TypeBankLinkCompleted)), "data", data))
+			got := ev.(*webhook.BankLinkCompletedEvent).ConnectionIDs
+			var want []string
+			if name == "mixed items" {
+				want = []string{bankConnectionID, second}
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("ConnectionIDs = %#v, want %#v", got, want)
 			}
 		})
 	}
@@ -756,7 +794,7 @@ func TestBankDataAndSyncEvents(t *testing.T) {
 // is not an object) still gives the typed event, with zero fields.
 func TestBankEventsWithoutFields(t *testing.T) {
 	ev := verifyPayload(t, with(envelope(string(webhook.TypeBankLinkCompleted)), "data", "not an object"))
-	if e, ok := ev.(*webhook.BankLinkCompletedEvent); !ok || e.BankLinkFields != (webhook.BankLinkFields{}) {
+	if e, ok := ev.(*webhook.BankLinkCompletedEvent); !ok || !reflect.DeepEqual(e.BankLinkFields, webhook.BankLinkFields{}) {
 		t.Fatalf("got %#v", ev)
 	}
 	ev = verifyPayload(t, with(envelope(string(webhook.TypeBankDataUpdated)), "accounts", []any{"not an object"}))
