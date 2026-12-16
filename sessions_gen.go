@@ -217,7 +217,9 @@ func (r *SessionsService) CancelFeatureOverride(ctx context.Context, sessionID s
 // sensitive action, or when re-verification is required. Prerequisites: a
 // published workflow (created in the Console
 // [Workflows](https://docs.didit.me/console/workflows) page) and an application
-// API key with available credits. Sandbox applications bypass the credit check.
+// API key and coverage for paid work through eligible credit, [AWS Marketplace
+// funding](/console/billing#pay-through-aws-marketplace) or a contract. Sandbox
+// applications bypass the credit check.
 //
 // **Idempotency:** for a User Verification workflow, when `vendor_data` is
 // provided and an unfinished session (`Not Started`, `In Progress`,
@@ -8000,7 +8002,12 @@ type SessionDecisionPOAVerifications struct {
 	// Name of the document issuer
 	Issuer string `json:"issuer"`
 
-	// Date when the document was issued
+	// Document issue date (`YYYY-MM-DD`). When a utility bill, bank statement, or
+	// other POA document omits an explicit issuance date, falls back in order to
+	// the billing/service/statement period end date (or the commencement/effective
+	// date on a lease, rental, or insurance agreement), the first day of the
+	// billing/reference month (`YYYY-MM-01`), or (for utility bills only) a
+	// conservative estimate 30 days before the payment due date.
 	IssueDate string `json:"issue_date"`
 
 	// Expiration date of the document, if available
