@@ -10,7 +10,7 @@ import (
 )
 
 func TestPricingBankVerification(t *testing.T) {
-	client, mock := newMockClient(t, 200, "application/json", `{"currency":"USD","statement_upload":{"price_usd":"0.2000","included_after_charged_bank_attempt":true,"standalone_available":true},"own_provider_fee_usd":"0.0200","countries":{"GBR":{"name":"United Kingdom","methods":{"open_banking":{"available":true,"market":"UK and EEA","price_usd":"0.7900","add_ons":{"balance":"0.3500","transactions":"1.3000"},"ongoing":{"available":true,"price_usd_per_month":"0.9000"},"one_time_data":{"balances_usd":"0.3500","transactions_usd":"1.3000"}},"account_lookup":{"available":true,"price_usd":"0.4000"}}},"CAN":{"name":"Canada","methods":{"open_banking":{"available":false,"market":null,"price_usd":null,"add_ons":{},"ongoing":{"available":false,"price_usd_per_month":null},"one_time_data":null},"account_lookup":{"available":false,"price_usd":null}}}}}`)
+	client, mock := newMockClient(t, 200, "application/json", `{"currency":"USD","statement_upload":{"price_usd":"0.2000","included_after_charged_bank_attempt":true,"standalone_available":true},"own_provider_fee_usd":"0.0200","countries":{"GBR":{"name":"United Kingdom","methods":{"open_banking":{"available":true,"market":"UK and EEA","price_usd":"0.5000","add_ons":{"balance":"0.2200","transactions":"0.7400"},"ongoing":{"available":true,"price_usd_per_month":"0.5000"},"one_time_data":{"balances_usd":"0.2200","transactions_usd":"0.7400"}},"account_lookup":{"available":true,"price_usd":"0.6000"}}},"CAN":{"name":"Canada","methods":{"open_banking":{"available":false,"market":null,"price_usd":null,"add_ons":{},"ongoing":{"available":false,"price_usd_per_month":null},"one_time_data":null},"account_lookup":{"available":false,"price_usd":null}}}}}`)
 	res, err := client.Pricing.BankVerification(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -49,6 +49,21 @@ func TestPricingBankVerificationCoverage(t *testing.T) {
 	req.expectNoCredentials(t)
 	req.expectHeader(t, "If-None-Match", "value")
 	expectFields(t, res.JSON, []string{"updated_at", "open", "data_read", "balances_note", "countries"})
+}
+
+func TestPricingIDVerificationMethods(t *testing.T) {
+	client, mock := newMockClient(t, 200, "application/json", `{"currency":"USD","document":{"price_usd":0.15,"free_tier_monthly":0},"wallets":[{"id":"mitid","name":"MitID","countries":["DNK"],"availability":"available","level_of_assurance":"substantial","price_usd":0.25,"price_is_placeholder":false},{"id":"eudi","name":"EUDI Wallet","countries":["AUT","BEL","BGR","HRV","CYP","CZE","DNK","EST","FIN","FRA","DEU","GRC","HUN","IRL","ITA","LVA","LTU","LUX","MLT","NLD","POL","PRT","ROU","SVK","SVN","ESP","SWE","ISL","LIE","NOR"],"availability":"coming_soon","level_of_assurance":"high","price_usd":0.15,"price_is_placeholder":false}]}`)
+	var params didit.PricingIDVerificationMethodsParams
+	params.IfNoneMatch = didit.String("value")
+	res, err := client.Pricing.IDVerificationMethods(context.Background(), params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := mock.single(t)
+	req.expect(t, "GET", "/v3/organization/id-verification-methods-pricing/")
+	req.expectNoCredentials(t)
+	req.expectHeader(t, "If-None-Match", "value")
+	expectFields(t, res.JSON, []string{"currency", "document", "wallets"})
 }
 
 func TestPricingKYBRegistry(t *testing.T) {

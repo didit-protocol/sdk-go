@@ -77,10 +77,13 @@ type PhoneService struct {
 // lookup whose check could not be completed, are not billed either. Phone
 // lookups are Phone usage, including the `enable_social` add-on on the risk
 // tier: the free credit pays them only up to $1 a month, shared with phone
-// verification codes, messages and the other Phone lookups. On the Free plan,
-// what the $1 does not cover is paid from your top-up balance; Growth and Scale
-// included credit pays for Phone in full. A request is refused with `403` only
-// when the credit available to Phone, including the add-on, cannot cover it.
+// verification codes, messages and the other Phone lookups. On a directly
+// billed Free plan, what the $1 does not cover is paid from your top-up
+// balance; Growth and Scale included credit pays for Phone in full. A request
+// is refused with `403` for insufficient funding when neither eligible credit
+// nor available [AWS Marketplace
+// funding](/console/billing#pay-through-aws-marketplace) covers the lookup and
+// its add-on.
 //
 // **Sandbox.** Sandbox keys validate the request and return deterministic
 // approved data without sending an OTP, consuming credits, creating a session,
@@ -158,8 +161,11 @@ func (r *PhoneService) AssessRiskBulk(ctx context.Context, params PhoneAssessRis
 // verification takes, and it defaults to 5 on v3. With that default, the first
 // four wrong codes return `Failed` with the attempts remaining and `phone:
 // null`, and the fifth returns `Declined` with the full phone report and a
-// `VERIFICATION_CODE_ATTEMPTS_EXCEEDED` warning. A verification started in a
-// hosted flow uses the workflow's own limit instead.
+// `VERIFICATION_CODE_ATTEMPTS_EXCEEDED` warning. Send the checks of one
+// verification one at a time: wait for each answer before sending the next
+// code. The attempt limit counts the checks the verification processes, in the
+// order it processes them. A verification started in a hosted flow uses the
+// workflow's own limit instead.
 //
 // **Outcomes.** `Approved` - correct code and no declining risk. `Declined` -
 // terminal: the code was correct but a declining risk matched (a `DECLINE`
@@ -362,7 +368,8 @@ func (r *PhoneService) RetrieveRiskBulk(ctx context.Context, jobID string, opts 
 // never confirmed: when its delivery report arrives, or else at billing close,
 // a few minutes after the code's 5-minute validity ends. Checks are always
 // free. As an anti-abuse measure, phone verification is disabled until your
-// organization has a paid plan or makes its first top-up (`403`).
+// organization has a paid plan, makes its first top-up or has available [AWS
+// Marketplace funding](/console/billing#pay-through-aws-marketplace) (`403`).
 //
 // **Session persistence.** Every new verification is persisted as an API-type
 // session: `request_id` is a real session id you can pass to `GET
@@ -2167,8 +2174,9 @@ type PhoneCheckCodeParams struct {
 	// When `true`, also run phone intelligence on the number: a risk score, the
 	// line type, whether it was recently ported and a trust index. Billed as one
 	// `phone_intelligence_api` unit per request ($0.05 at list price) in addition
-	// to this endpoint's own price. The request returns `403` when your balance
-	// cannot cover it.
+	// to this endpoint's own price. The request returns `403` when neither eligible
+	// credit nor available [AWS Marketplace
+	// funding](/console/billing#pay-through-aws-marketplace) covers it.
 	EnableEnrichment Opt[bool] `json:"enable_enrichment"`
 
 	// Action when the phone intelligence risk score is above the threshold.
