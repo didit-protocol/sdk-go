@@ -36,7 +36,8 @@ type IDVerificationService struct {
 //
 // **Decision logic.** `status` is `Approved` unless at least one warning
 // resolves to a decline. Fraud and hard-failure risks always decline:
-// `DOCUMENT_EXPIRED`, `SCREEN_CAPTURE_DETECTED`, `PRINTED_COPY_DETECTED`,
+// `DOCUMENT_EXPIRED`, `MINIMUM_AGE_NOT_MET` (only when `minimum_age` is sent),
+// `SCREEN_CAPTURE_DETECTED`, `PRINTED_COPY_DETECTED`,
 // `PORTRAIT_MANIPULATION_DETECTED`, `PUBLIC_DOCUMENT_IMAGE_DETECTED`,
 // `SPECIMEN_DOCUMENT_DETECTED`, plus extraction failures (`NAME_NOT_DETECTED`,
 // `DATE_OF_BIRTH_NOT_DETECTED`, `DOCUMENT_NUMBER_NOT_DETECTED`).
@@ -63,9 +64,12 @@ type IDVerificationService struct {
 // HTTP code.
 //
 // **Billing.** Each `200` response consumes one ID Verification API credit
-// (paid from your plan credit or top-up balance). When the organization's
-// balance cannot cover the call, the endpoint returns `403` with the
-// not-enough-credits error before any image processing.
+// (covered by eligible credit or available [AWS Marketplace
+// funding](/console/billing#pay-through-aws-marketplace)). When neither
+// eligible credit nor available [AWS Marketplace
+// funding](/console/billing#pay-through-aws-marketplace) covers the call, the
+// endpoint returns `403` with the not-enough-credits error before any image
+// processing.
 //
 // **Session persistence (`save_api_request`, default `true`).** When `true`,
 // the call is persisted as an API-type session: it appears in the Business
@@ -81,7 +85,9 @@ type IDVerificationService struct {
 // **Sandbox.** Sandbox API keys skip all processing and billing: after request
 // validation (malformed input still returns `400`), the endpoint returns a
 // static `Approved` mock payload (a fictional "Sandbox User" USA identity
-// card), no session is persisted, and no credits are consumed.
+// card), no session is persisted, and no credits are consumed. The mock ignores
+// `minimum_age`, so the minimum-age check (`MINIMUM_AGE_NOT_MET`) runs only
+// with live API keys.
 //
 // **Authentication.** Send your application's API key in the `x-api-key`
 // header. Missing or invalid credentials return `403` (`{"detail": "You do not
@@ -133,10 +139,20 @@ type IDVerificationVerifyParams struct {
 	// rather than `Approved`.
 	PerformDocumentLiveness Opt[bool] `json:"perform_document_liveness"`
 
-	// Accepted and validated (1-120) but **currently not applied** by this endpoint
-	// - it never produces a `MINIMUM_AGE_NOT_MET` warning from this field. Enforce
-	// age rules from the returned `date_of_birth`/`age`, or use a
-	// verification-session workflow with age restrictions.
+	// Minimum age (1-120) the holder must meet. Omit this form field to skip the
+	// age check. With a live key, every usable age from the document must meet the
+	// minimum. The check uses a valid MRZ birth date and the printed date when it
+	// differs or there is no valid MRZ. A birth date derived from another field,
+	// such as an Austrian health insurance number, also counts. The check discards
+	// readings that give an age above 110 and uses the remaining evidence. If any
+	// usable age falls below the minimum, the response is `Declined` with
+	// `MINIMUM_AGE_NOT_MET`. The same warning applies if the document has no
+	// printed birth date and proves no age through other fields, or if all readings
+	// are implausible. Its `additional_data` contains `min_age_allowed` and
+	// `user_age` (the lowest usable age, or `null` if none). If an expected birth
+	// date could not be read and no usable age is available, the response is
+	// `Declined` with `DATE_OF_BIRTH_NOT_DETECTED`. Sandbox API keys validate this
+	// field but ignore it and return the same `Approved` mock card.
 	MinimumAge Opt[int64] `json:"minimum_age"`
 
 	// What to do when no expiration date can be read

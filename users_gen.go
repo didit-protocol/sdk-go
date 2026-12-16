@@ -283,9 +283,10 @@ func (r *UsersService) RetrieveOngoingMonitoringJob(ctx context.Context, jobID s
 // with the completed job; larger selections return `202` and run in the
 // background - poll [Get AML monitoring
 // job](#get-/v3/aml-monitoring/jobs/-job_id-/) with the returned `job_id`.
-// Enabling is refused with `403` when the organization balance does not cover
-// the estimate. Identifiers that match nothing are listed in `unmatched` and
-// never fail the request: a selection that matches nothing completes as an
+// Enabling is refused with `403` when neither eligible credit nor available
+// [AWS Marketplace funding](/console/billing#pay-through-aws-marketplace)
+// covers the estimate. Identifiers that match nothing are listed in `unmatched`
+// and never fail the request: a selection that matches nothing completes as an
 // empty job (`total` 0), the same convention as the batch delete endpoints.
 //
 //	POST /v3/users/aml-monitoring/
@@ -1351,8 +1352,9 @@ type UsersSetAMLMonitoringResponse struct {
 	// Yearly monitoring cost of the profiles that will become monitored.
 	EstimatedAnnualMonitoringCostUsd float64 `json:"estimated_annual_monitoring_cost_usd"`
 
-	// Whether the organization balance covers the screening plus the first year of
-	// monitoring.
+	// Whether available funding covers the screening plus the first year of
+	// monitoring (see [AWS Marketplace
+	// funding](/console/billing#pay-through-aws-marketplace)).
 	BalanceSufficient bool `json:"balance_sufficient"`
 
 	// Identifiers of the request that matched no profile in this application,
@@ -1535,8 +1537,9 @@ type UsersSetAMLMonitoringResponseEstimate struct {
 	// Yearly monitoring cost of the profiles that will become monitored.
 	EstimatedAnnualMonitoringCostUsd float64 `json:"estimated_annual_monitoring_cost_usd"`
 
-	// Whether the organization balance covers the screening plus the first year of
-	// monitoring.
+	// Whether available funding covers the screening plus the first year of
+	// monitoring (see [AWS Marketplace
+	// funding](/console/billing#pay-through-aws-marketplace)).
 	BalanceSufficient bool `json:"balance_sufficient"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown

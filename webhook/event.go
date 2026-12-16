@@ -474,24 +474,38 @@ type BankLinkFields struct {
 type BankLinkCompletedEvent struct {
 	EventEnvelope
 	BankLinkFields
+	// ConnectionIDs is every connection the link produced, first one first: one
+	// per bank on a link created with AllowMultipleInstitutions, and only
+	// ConnectionID on a link that shares one bank. It is nil on events stored
+	// before the field existed; use ConnectionID then.
+	ConnectionIDs []string
 }
 
 // BankLinkCancelledEvent is a bank.link.cancelled webhook.
 type BankLinkCancelledEvent struct {
 	EventEnvelope
 	BankLinkFields
+	// ConnectionIDs is every connection the link produced. It is empty until a
+	// link completes, and nil on events stored before the field existed.
+	ConnectionIDs []string
 }
 
 // BankLinkExpiredEvent is a bank.link.expired webhook.
 type BankLinkExpiredEvent struct {
 	EventEnvelope
 	BankLinkFields
+	// ConnectionIDs is every connection the link produced. It is empty until a
+	// link completes, and nil on events stored before the field existed.
+	ConnectionIDs []string
 }
 
 // BankLinkFailedEvent is a bank.link.failed webhook.
 type BankLinkFailedEvent struct {
 	EventEnvelope
 	BankLinkFields
+	// ConnectionIDs is every connection the link produced. It is empty until a
+	// link completes, and nil on events stored before the field existed.
+	ConnectionIDs []string
 }
 
 // BankConnectionStatus is the status of a Bank connection in a

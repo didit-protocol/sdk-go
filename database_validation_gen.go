@@ -63,29 +63,36 @@ type DatabaseValidationService struct {
 // `match_type` and `status` in the response). `validation_type` is derived:
 // `two_by_two` when two or more distinct services produced a full match (on the
 // identification number, on full name + date of birth together, or on the
-// address without contradictions), else `one_by_one`.
+// address without contradictions), else `one_by_one`. A screening is not
+// identity evidence: `match_type`, `validation_type` (which can also be
+// `not_enabled`) and `match_score` count `mex_sat_taxpayer_lists` only when it
+// is the only service named, as those response fields describe.
 //
 // **Persistence.** `save_api_request` defaults to **true**: the result is
 // stored as a session (`request_id` works with `GET
 // /v3/session/{sessionId}/decision/`), appears in the console, and fires a
 // `status.updated` webhook. It also controls the `validations` shape -
-// per-service objects when saved, a merged `{field: match}` map when not.
+// per-service objects when saved, a merged `{field: match}` map when not (a
+// request that names `mex_sat_taxpayer_lists` gets the per-service objects
+// either way).
 //
 // **Billing.** Per-service: each service that returns a billable result is
 // charged its own catalog price. Failed or skipped services are not billed, and
-// requests rejected with `400` cost nothing. The pre-flight balance check
-// covers the sum of the selected services' prices (`403` when short).
+// requests rejected with `400` cost nothing. Before a live call, Didit checks
+// whether eligible credit or available [AWS Marketplace
+// funding](/console/billing#pay-through-aws-marketplace) covers the total
+// admission price for the selected services (see `403`).
 //
-// **Failures.** When no selected service returns a usable result, the API
-// returns `400` with `validation_errors` if every unanswered attempt explicitly
-// refused the input (`provider_rejected_input`, `retryable: false`). Correct
-// the input before trying again. Otherwise it returns `502` with
-// `validation_errors`. When every attempt was refused and at least one source
-// answered but rejected the values it was sent (`provider_invalid_input`,
+// **Failures.** When no selected service returned a result, `validation_errors`
+// lists every error, and the response is HTTP `400` when every one of them is
+// `provider_rejected_input` or `invalid_screened_data` and HTTP `502` when any
+// other error is among them. After a `400`, correct the input before trying
+// again. When every attempt was refused and at least one source answered but
+// rejected the values it was sent (`provider_invalid_input`,
 // `provider_validation_error`), correct the input: retrying the same values
 // cannot succeed. When a source did not answer (`empty_provider_response`,
 // `retryable: true`), try again later. Nothing is billed (a session is still
-// recorded with status `Not Finished` when `save_api_request=true`). When only
+// recorded with status `In Review` when `save_api_request=true`). When only
 // some services fail, the `200` response leaves them out of `services_used`,
 // and `database_validation.errors` carries reasons for some of them (a source
 // that returned nothing, refused to run the query, or rejected the values it
@@ -188,12 +195,21 @@ type DatabaseValidationValidateParams struct {
 	// `identification_number` instead.
 	PersonalNumber Opt[string] `json:"personal_number"`
 
-	// Tax identification number. Used by: BRA (CPF, 11 digits). Consider
-	// `identification_number` instead.
+	// Tax identification number. Used by: BRA (CPF, 11 digits), MEX (RFC, 12
+	// characters for a company or 13 for an individual: required by
+	// `mex_tax_status_certificate`, and the RFC `mex_sat_taxpayer_lists` screens).
+	// Outside Mexico, consider `identification_number` instead; for Mexico send the
+	// RFC here, because `identification_number` maps to `personal_number` (the
+	// CURP).
 	TaxNumber Opt[string] `json:"tax_number"`
 
 	// Document number. Used by: ARG (DNI), BOL (CI), GTM (DPI), HND (DNI), PRY
-	// (CI), SLV (DUI), VEN (Cédula). Consider `identification_number` instead.
+	// (CI), SLV (DUI), VEN (Cédula), MEX (`mex_tax_status_certificate`: the tax
+	// status certificate's idCIF, the 11 digits printed next to its QR code, or the
+	// content of that QR code, which must be SAT's validator link; send it with
+	// `tax_number`). Outside Mexico, consider `identification_number` instead; for
+	// Mexico send the idCIF or the QR content here, because `identification_number`
+	// maps to `personal_number` (the CURP).
 	DocumentNumber Opt[string] `json:"document_number"`
 
 	// Type of document being validated: `P` passport, `DL` driver license, `ID`
@@ -454,7 +470,9 @@ type DatabaseValidationValidateParams struct {
 
 	// Persist the validation as a session (console visibility, decision endpoint,
 	// `status.updated` webhook). Also changes the `validations` response shape:
-	// per-service objects when `true` (default), a merged field map when `false`.
+	// per-service objects when `true` (default), a merged field map when `false` (a
+	// request that names `mex_sat_taxpayer_lists` gets the per-service objects
+	// either way).
 	SaveAPIRequest Opt[bool] `json:"save_api_request"`
 
 	// Your identifier for the validated user; echoed back and stored with the
@@ -612,7 +630,10 @@ type DatabaseValidationValidateResponseDatabaseValidation struct {
 	// Derived from the results: `two_by_two` when ≥2 distinct services produced a
 	// full match (on the identification number, on full name + date of birth
 	// together, or on the address without contradictions); `one_by_one` otherwise.
-	// (The request field of the same name is deprecated and ignored.)
+	// `mex_sat_taxpayer_lists`, a screening, counts only when it is the only
+	// service named. `not_enabled` when the request named another service beside
+	// `mex_sat_taxpayer_lists` and only the screening returned a result. (The
+	// request field of the same name is deprecated and ignored.)
 	ValidationType DatabaseValidationValidateResponseDatabaseValidationValidationType `json:"validation_type"`
 
 	// Echo of the input fields that were sent to the selected services (dates
@@ -634,22 +655,25 @@ type DatabaseValidationValidateResponseDatabaseValidation struct {
 	// `full_match`. A service that compared nothing (an `INCONCLUSIVE` answer, an
 	// outcome-only screening) does not contribute, so `match_type` can be `null`,
 	// or report another service's match while the inconclusive service still sends
-	// the request to review. It is a comparison, not the decision: read `status`.
+	// the request to review. `mex_sat_taxpayer_lists`, a screening, counts only
+	// when it is the only service named. It is a comparison, not the decision: read
+	// `status`.
 	MatchType DatabaseValidationValidateResponseDatabaseValidationMatchType `json:"match_type"`
 
 	// Shape depends on `save_api_request`. **`true` (default):** an array of
 	// per-service objects (`service_id`, `service_name`, `validation`,
 	// `outcome_code`, `outcome_detail`, `source_data`). **`false`:** a single flat
 	// object merging the field-level results of all services (`{"full_name":
-	// "full_match", ...}`). For Costa Rica (`cri_cedula`), a DIMEX or a cédula the
-	// electoral roll does not hold is looked up in the national taxpayer registry.
-	// When it holds the number, `source_data` carries the holder's `full_name` from
-	// the registry and `identification_number`, the identifier used for the lookup
-	// (no separate `first_name` or `last_name`). When neither register holds it,
-	// the service ends `INCONCLUSIVE` with empty `source_data`: the check goes to
-	// review and is not billed. It can also end `INVALID_DOCUMENT_FORMAT` (the
-	// registry rejected the number) or `REGISTRY_UNAVAILABLE` (no answer, not
-	// billed).
+	// "full_match", ...}`), except for a request that names
+	// `mex_sat_taxpayer_lists`, which gets the per-service array either way. For
+	// Costa Rica (`cri_cedula`), a DIMEX or a cédula the electoral roll does not
+	// hold is looked up in the national taxpayer registry. When it holds the
+	// number, `source_data` carries the holder's `full_name` from the registry and
+	// `identification_number`, the identifier used for the lookup (no separate
+	// `first_name` or `last_name`). When neither register holds it, the service
+	// ends `INCONCLUSIVE` with empty `source_data`: the check goes to review and is
+	// not billed. It can also end `INVALID_DOCUMENT_FORMAT` (the registry rejected
+	// the number) or `REGISTRY_UNAVAILABLE` (no answer, not billed).
 	Validations any `json:"validations"`
 
 	// `DATABASE_VALIDATION_NO_MATCH` or `DATABASE_VALIDATION_PARTIAL_MATCH` when
@@ -695,8 +719,9 @@ type DatabaseValidationValidateResponseDatabaseValidation struct {
 
 	// Fraction (0.0-1.0) of attempted services that produced a full match (on the
 	// identification number, on full name + date of birth together, or on the
-	// address without contradictions). **Only present when the request explicitly
-	// sent `services`.**
+	// address without contradictions). `mex_sat_taxpayer_lists`, a screening,
+	// counts only when it is the only service named. **Only present when the
+	// request explicitly sent `services`.**
 	MatchScore float64 `json:"match_score"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
@@ -751,7 +776,10 @@ const (
 // DatabaseValidationValidateResponseDatabaseValidationValidationType: Derived
 // from the results: `two_by_two` when ≥2 distinct services produced a full
 // match (on the identification number, on full name + date of birth together,
-// or on the address without contradictions); `one_by_one` otherwise. (The
+// or on the address without contradictions); `one_by_one` otherwise.
+// `mex_sat_taxpayer_lists`, a screening, counts only when it is the only
+// service named. `not_enabled` when the request named another service beside
+// `mex_sat_taxpayer_lists` and only the screening returned a result. (The
 // request field of the same name is deprecated and ignored.)
 //
 // DatabaseValidationValidateResponseDatabaseValidationValidationType is a
@@ -761,8 +789,9 @@ type DatabaseValidationValidateResponseDatabaseValidationValidationType string
 
 // Known values of DatabaseValidationValidateResponseDatabaseValidationValidationType.
 const (
-	DatabaseValidationValidateResponseDatabaseValidationValidationTypeOneByOne DatabaseValidationValidateResponseDatabaseValidationValidationType = "one_by_one"
-	DatabaseValidationValidateResponseDatabaseValidationValidationTypeTwoByTwo DatabaseValidationValidateResponseDatabaseValidationValidationType = "two_by_two"
+	DatabaseValidationValidateResponseDatabaseValidationValidationTypeOneByOne   DatabaseValidationValidateResponseDatabaseValidationValidationType = "one_by_one"
+	DatabaseValidationValidateResponseDatabaseValidationValidationTypeTwoByTwo   DatabaseValidationValidateResponseDatabaseValidationValidationType = "two_by_two"
+	DatabaseValidationValidateResponseDatabaseValidationValidationTypeNotEnabled DatabaseValidationValidateResponseDatabaseValidationValidationType = "not_enabled"
 )
 
 // DatabaseValidationValidateResponseDatabaseValidationMatchType: Overall
@@ -779,8 +808,9 @@ const (
 // service's full match can still make the request `full_match`. A service that
 // compared nothing (an `INCONCLUSIVE` answer, an outcome-only screening) does
 // not contribute, so `match_type` can be `null`, or report another service's
-// match while the inconclusive service still sends the request to review. It is
-// a comparison, not the decision: read `status`.
+// match while the inconclusive service still sends the request to review.
+// `mex_sat_taxpayer_lists`, a screening, counts only when it is the only
+// service named. It is a comparison, not the decision: read `status`.
 //
 // DatabaseValidationValidateResponseDatabaseValidationMatchType is a string
 // with known values below. The set is open: other values may appear and never
