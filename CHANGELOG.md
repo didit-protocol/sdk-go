@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.66.0](https://github.com/didit-protocol/sdk-go/compare/v1.65.0...v1.66.0) (2026-12-17)
+
+
+### Features
+
+* **spec:** sync API spec 2026-12-16 ([b9fbb74](https://github.com/didit-protocol/sdk-go/commit/b9fbb74ac26408a5d38f27f3684447c5a3f63095))
+* **spec:** sync API spec 2026-12-16 ([5507626](https://github.com/didit-protocol/sdk-go/commit/55076263d4684ab5f80ba236aba9add59d600ea9))
+* **spec:** sync API spec 2026-12-16 ([1a8c5c3](https://github.com/didit-protocol/sdk-go/commit/1a8c5c352b5bf68a92cea3bc3912dce205aa40fd))
+* **spec:** sync API spec 2026-12-16 ([e43bc1c](https://github.com/didit-protocol/sdk-go/commit/e43bc1cf75ae026954f63205cd682b2739adbe24))
+* **spec:** sync API spec 2026-12-16 ([f133303](https://github.com/didit-protocol/sdk-go/commit/f1333039436a6c3f3552e9d7c7c4e6d07473e151))
+* **webhook:** read connection_ids from bank.link events ([b9fbb74](https://github.com/didit-protocol/sdk-go/commit/b9fbb74ac26408a5d38f27f3684447c5a3f63095))
+* **webhook:** read connection_ids from bank.link events ([5507626](https://github.com/didit-protocol/sdk-go/commit/55076263d4684ab5f80ba236aba9add59d600ea9))
+* **webhook:** read connection_ids from bank.link events ([1a8c5c3](https://github.com/didit-protocol/sdk-go/commit/1a8c5c352b5bf68a92cea3bc3912dce205aa40fd))
+* **webhook:** read connection_ids from bank.link events ([e43bc1c](https://github.com/didit-protocol/sdk-go/commit/e43bc1cf75ae026954f63205cd682b2739adbe24))
+* **webhook:** read connection_ids from bank.link events ([f133303](https://github.com/didit-protocol/sdk-go/commit/f1333039436a6c3f3552e9d7c7c4e6d07473e151))
+
 ## [1.65.0](https://github.com/didit-protocol/sdk-go/compare/v1.64.0...v1.65.0) (2026-12-12)
 
 
