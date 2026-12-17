@@ -81,6 +81,46 @@ func (r *PricingService) BankVerificationCoverage(ctx context.Context, params Pr
 	return res, nil
 }
 
+// IDVerificationMethods: Get ID verification and digital ID wallet prices
+// (public, unauthenticated).
+//
+// Returns the customer list price of a document verification and of every
+// digital ID wallet (national eIDs, bank IDs and government wallets), with the
+// countries each wallet covers, its level of assurance and whether it is
+// available in production today. Use it to quote ID verification before you
+// build a workflow, or to show wallet prices in your own product.
+//
+// `wallets` lists every wallet, the announced ones included. `availability` is
+// the wallet's global production status, not your application's eligibility: a
+// wallet marked `available` can still answer `403 wallet_unavailable` for your
+// application until Didit has onboarded it (UAE PASS is one). For
+// per-application eligibility, call the authenticated `GET
+// /v3/id-verification/wallets/`, whose `available` field applies your
+// application's rules. A wallet with `availability: "coming_soon"` cannot be
+// enabled yet: its `price_usd` is its list price once it launches, and
+// `price_is_placeholder` is `true` while that price is not final (then
+// `price_usd` is only indicative, or `null` when none is set).
+// `price_is_placeholder: false` means the price is final, even while the wallet
+// is still coming soon.
+//
+// Public: send no auth header. The response contains no organization data and
+// is the same for every caller. It is cached publicly for one hour, may be
+// served stale for up to a day while it refreshes, and carries an `ETag`, so
+// send `If-None-Match` to get a `304 Not Modified` when nothing changed.
+//
+// These are list prices before your plan discount, charged once per completed
+// verification. A negotiated or contract price replaces the list price for your
+// organization.
+//
+//	GET /v3/organization/id-verification-methods-pricing/
+func (r *PricingService) IDVerificationMethods(ctx context.Context, params PricingIDVerificationMethodsParams, opts ...option.RequestOption) (*IDVerificationMethodsPricing, error) {
+	res := new(IDVerificationMethodsPricing)
+	if _, err := r.client.do(ctx, &apiRequest{method: http.MethodGet, path: "/v3/organization/id-verification-methods-pricing/", auth: authNone, params: params}, res, opts); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
 // KYBRegistry: Get KYB registry prices by country (public, unauthenticated).
 //
 // Returns the list price of a KYB registry check in every country, for each
@@ -725,6 +765,137 @@ type BankVerificationCoverageCountriesBanksBySegment struct {
 func (r *BankVerificationCoverageCountriesBanksBySegment) UnmarshalJSON(data []byte) error {
 	return unmarshalResponse(data, r, &r.JSON)
 }
+
+// PricingIDVerificationMethodsParams holds the parameters of
+// Client.Pricing.IDVerificationMethods.
+type PricingIDVerificationMethodsParams struct {
+	// The `ETag` of a price list you already hold: the response is `304 Not
+	// Modified`, with no body, when nothing changed. For server-side clients: a
+	// browser page cannot send this header to this endpoint across origins.
+	IfNoneMatch Opt[string] `json:"-" header:"If-None-Match"`
+}
+
+// MarshalJSON encodes the fields that are set.
+func (r PricingIDVerificationMethodsParams) MarshalJSON() ([]byte, error) {
+	return marshalParams(r)
+}
+
+// IDVerificationMethodsPricing: ID verification list prices: the document check
+// and every digital ID wallet.
+type IDVerificationMethodsPricing struct {
+	// The currency of every price. Always `USD`.
+	Currency string `json:"currency"`
+
+	// The document verification price.
+	Document IDVerificationMethodsPricingDocument `json:"document"`
+
+	// Every digital ID wallet, the announced ones included.
+	Wallets []IDVerificationMethodsPricingWallet `json:"wallets"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes IDVerificationMethodsPricing leniently.
+func (r *IDVerificationMethodsPricing) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// IDVerificationMethodsPricingDocument: The document verification price.
+type IDVerificationMethodsPricingDocument struct {
+	// List price of one document verification, in USD.
+	PriceUsd float64 `json:"price_usd"`
+
+	// Free document verifications per month. `0` under the monthly free credit
+	// model: the free credit is spent on any check at list price, so no check is
+	// free by itself.
+	FreeTierMonthly int64 `json:"free_tier_monthly"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes IDVerificationMethodsPricingDocument leniently.
+func (r *IDVerificationMethodsPricingDocument) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// IDVerificationMethodsPricingWallet: One digital ID wallet and its list price.
+type IDVerificationMethodsPricingWallet struct {
+	// The wallet's catalog identifier. It is not a URL slug: `bankid_se` starts at
+	// `/v3/id-verification/wallets/bankid-se/`. Read each wallet's start endpoint
+	// from the `path` field of the authenticated `GET
+	// /v3/id-verification/wallets/`.
+	ID string `json:"id"`
+
+	// The wallet's name.
+	Name string `json:"name"`
+
+	// ISO 3166-1 alpha-3 codes of the countries the wallet covers.
+	Countries []string `json:"countries"`
+
+	// The wallet's global production status, not your application's eligibility.
+	// `available` means Didit serves the wallet in production; `coming_soon` cannot
+	// be enabled yet. A wallet that needs onboarding (UAE PASS, for example)
+	// answers `403 wallet_unavailable` until Didit has onboarded your application,
+	// even when it is `available` here. For per-application eligibility, use the
+	// `available` field of the authenticated `GET /v3/id-verification/wallets/`.
+	Availability IDVerificationMethodsPricingWalletAvailability `json:"availability"`
+
+	// The wallet's eIDAS level of assurance, or `null` where none applies.
+	LevelOfAssurance IDVerificationMethodsPricingWalletLevelOfAssurance `json:"level_of_assurance"`
+
+	// List price in USD of one completed wallet verification, or `null` when none
+	// is set.
+	PriceUsd float64 `json:"price_usd"`
+
+	// `true` while the price is not final and only indicative. `false` means the
+	// price is final, even while the wallet is still `coming_soon`.
+	PriceIsPlaceholder bool `json:"price_is_placeholder"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes IDVerificationMethodsPricingWallet leniently.
+func (r *IDVerificationMethodsPricingWallet) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// IDVerificationMethodsPricingWalletAvailability: The wallet's global
+// production status, not your application's eligibility. `available` means
+// Didit serves the wallet in production; `coming_soon` cannot be enabled yet. A
+// wallet that needs onboarding (UAE PASS, for example) answers `403
+// wallet_unavailable` until Didit has onboarded your application, even when it
+// is `available` here. For per-application eligibility, use the `available`
+// field of the authenticated `GET /v3/id-verification/wallets/`.
+//
+// IDVerificationMethodsPricingWalletAvailability is a string with known values
+// below. The set is open: other values may appear and never cause an error.
+type IDVerificationMethodsPricingWalletAvailability string
+
+// Known values of IDVerificationMethodsPricingWalletAvailability.
+const (
+	IDVerificationMethodsPricingWalletAvailabilityAvailable  IDVerificationMethodsPricingWalletAvailability = "available"
+	IDVerificationMethodsPricingWalletAvailabilityComingSoon IDVerificationMethodsPricingWalletAvailability = "coming_soon"
+)
+
+// IDVerificationMethodsPricingWalletLevelOfAssurance: The wallet's eIDAS level
+// of assurance, or `null` where none applies.
+//
+// IDVerificationMethodsPricingWalletLevelOfAssurance is a string with known
+// values below. The set is open: other values may appear and never cause an
+// error.
+type IDVerificationMethodsPricingWalletLevelOfAssurance string
+
+// Known values of IDVerificationMethodsPricingWalletLevelOfAssurance.
+const (
+	IDVerificationMethodsPricingWalletLevelOfAssuranceSubstantial IDVerificationMethodsPricingWalletLevelOfAssurance = "substantial"
+	IDVerificationMethodsPricingWalletLevelOfAssuranceHigh        IDVerificationMethodsPricingWalletLevelOfAssurance = "high"
+)
 
 // PricingKYBRegistryParams holds the parameters of Client.Pricing.KYBRegistry.
 type PricingKYBRegistryParams struct {

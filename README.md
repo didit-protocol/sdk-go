@@ -248,14 +248,14 @@ case *webhook.StatusUpdatedEvent:            // status.updated: e.SessionID, e.S
 case *webhook.TransactionStatusUpdatedEvent: // transaction.status.updated: e.TransactionID, e.Status, e.Score
 case *webhook.TravelRuleStatusUpdatedEvent:  // travel_rule.status.updated
 case *webhook.BankConnectionCreatedEvent:    // bank.connection.created: e.ConnectionID, e.InitialStatus
-case *webhook.BankLinkCompletedEvent:        // bank.link.completed: e.LinkID, e.ConnectionID, e.RenewsConnectionID
+case *webhook.BankLinkCompletedEvent:        // bank.link.completed: e.LinkID, e.ConnectionID, e.ConnectionIDs, e.RenewsConnectionID
 case *webhook.BankConnectionUpdatedEvent:    // bank.connection.updated: e.RevocationStatus, or e.StatusReason and e.EndsAt
 case *webhook.BankConnectionRevokedEvent:    // bank.connection.revoked: e.EndedBy (system), e.StatusReason (unpaid)
 case *webhook.UnknownEvent:                  // a type this version does not know: e.Payload
 }
 ```
 
-To match a `bank.link.*` event to a connection, use `RenewsConnectionID` when it is set and `ConnectionID` otherwise: a renew link carries its target in `RenewsConnectionID` from creation, while an older failed renewal, stored before that field existed, carries it only in `ConnectionID`. `bank.connection.updated` has two shapes: a revocation starting sets `RevocationStatus`; every other update sets `StatusReason` (`insufficient_balance`, `first_sync_failed` or empty) and `EndsAt` (zero when null).
+To match a `bank.link.*` event to a connection, check membership in `ConnectionIDs` first: on a link completed with `AllowMultipleInstitutions` the singular `ConnectionID` is only the first bank, so reading it alone misses the others. Keep the singular fallback for deliveries stored before `ConnectionIDs` existed (it is nil there) and for renewals: use `RenewsConnectionID` when it is set and `ConnectionID` otherwise. A renew link carries its target in `RenewsConnectionID` from creation, while an older failed renewal, stored before that field existed, carries it only in `ConnectionID`. `ConnectionIDs` lists every connection the link produced, first one first: one per bank on a link created with `AllowMultipleInstitutions`. It is nil until a link completes and on events stored before the field existed. `bank.connection.updated` has two shapes: a revocation starting sets `RevocationStatus`; every other update sets `StatusReason` (`insufficient_balance`, `first_sync_failed` or empty) and `EndsAt` (zero when null).
 
 Failures are `*didit.WebhookVerificationError` with `Reason` one of `missing_signature`, `invalid_signature`, `timestamp_mismatch`, `timestamp_out_of_tolerance`, `missing_timestamp` and `invalid_payload`.
 
@@ -308,6 +308,27 @@ The list prices of every Bank Verification method, by country, come from a publi
 ```go
 prices, err := client.Pricing.BankVerification(ctx)
 ```
+
+## ID verification methods prices
+
+The list prices of the ID verification methods and digital ID wallets also come from a public endpoint that needs no credentials. Pass the `ETag` of a price list you already hold as `IfNoneMatch` to get a `304 Not Modified` when nothing changed:
+
+```go
+params := didit.PricingIDVerificationMethodsParams{IfNoneMatch: didit.String(cachedETag)}
+prices, err := client.Pricing.IDVerificationMethods(ctx, params)
+
+var apiErr *didit.APIStatusError
+if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotModified {
+	// Nothing changed: reuse the price list you cached with that ETag.
+	// prices is nil here, and the new ETag, if any, is in apiErr.Header.
+}
+```
+
+A cache hit has no body, so the call returns nil prices and an `*didit.APIStatusError` with status `304`, not a price list. Leave `IfNoneMatch` unset to always read the current list.
+
+## Database validation types
+
+`DatabaseValidationValidateResponseDatabaseValidation.ValidationType` is `one_by_one`, `two_by_two` or `not_enabled` (constant `DatabaseValidationValidateResponseDatabaseValidationValidationTypeNotEnabled`). `not_enabled` means the request named another service beside `mex_sat_taxpayer_lists` and only that screening returned a result. The set is open, so compare against the constants and treat any other value as unknown.
 
 ## Bank data and Bank Link
 

@@ -78,13 +78,13 @@ func newEvent(body map[string]any, raw []byte, authenticated bool, limit int) Ev
 			KYBRegistry:    rawField(body, "kyb_registry", limit),
 		}
 	case TypeBankLinkCompleted:
-		return &BankLinkCompletedEvent{EventEnvelope: env, BankLinkFields: bankLinkFields(body)}
+		return &BankLinkCompletedEvent{EventEnvelope: env, BankLinkFields: bankLinkFields(body), ConnectionIDs: bankLinkConnectionIDs(body)}
 	case TypeBankLinkCancelled:
-		return &BankLinkCancelledEvent{EventEnvelope: env, BankLinkFields: bankLinkFields(body)}
+		return &BankLinkCancelledEvent{EventEnvelope: env, BankLinkFields: bankLinkFields(body), ConnectionIDs: bankLinkConnectionIDs(body)}
 	case TypeBankLinkExpired:
-		return &BankLinkExpiredEvent{EventEnvelope: env, BankLinkFields: bankLinkFields(body)}
+		return &BankLinkExpiredEvent{EventEnvelope: env, BankLinkFields: bankLinkFields(body), ConnectionIDs: bankLinkConnectionIDs(body)}
 	case TypeBankLinkFailed:
-		return &BankLinkFailedEvent{EventEnvelope: env, BankLinkFields: bankLinkFields(body)}
+		return &BankLinkFailedEvent{EventEnvelope: env, BankLinkFields: bankLinkFields(body), ConnectionIDs: bankLinkConnectionIDs(body)}
 	case TypeBankConnectionCreated:
 		return &BankConnectionCreatedEvent{
 			EventEnvelope: env,
@@ -231,6 +231,21 @@ func bankLinkFields(body map[string]any) BankLinkFields {
 		CheckID:            stringField(data, "check_id"),
 		ErrorCode:          BankLinkErrorCode(stringField(data, "error_code")),
 	}
+}
+
+// bankLinkConnectionIDs reads data.connection_ids of a bank.link.* event.
+// Items that are not strings are skipped; a missing, null or empty array gives
+// nil.
+func bankLinkConnectionIDs(body map[string]any) []string {
+	data, _ := body["data"].(map[string]any)
+	items, _ := data["connection_ids"].([]any)
+	var out []string
+	for _, item := range items {
+		if id, ok := item.(string); ok {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // bankAccountChanges reads the accounts array of bank.data.updated. Items

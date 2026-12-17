@@ -70,18 +70,24 @@ func (r *EmailService) AssessRisk(ctx context.Context, params EmailRiskRequest, 
 // sessions.
 //
 // **How the check finds the verification.** Matching is by your application
-// plus the `email` address - `request_id` is not an input. The most recent
-// pending verification created within the last **5 minutes** is checked. If
-// there is none (never sent, already finalized, undeliverable at send time, or
-// older than 5 minutes) the endpoint returns `200` with `status: "Expired or
-// Not Found"`.
+// plus the `email` address - `request_id` is not an input. Only verifications
+// started by `/v3/email/send/` count; a pending email step of a hosted
+// verification session is never checked here, so for an address with only a
+// hosted step the check returns `status: "Expired or Not Found"`. Among
+// standalone verifications, the most recent pending one created within the last
+// **5 minutes** is checked. If there is none (never sent, already finalized,
+// undeliverable at send time, or older than 5 minutes) the endpoint returns
+// `200` with `status: "Expired or Not Found"`.
 //
 // **Attempt budget.** Each verification allows **3 code attempts**. The first
 // two wrong codes return `status: "Failed"` with the attempts remaining and
 // `email: null`; the third wrong code finalizes the verification as `Declined`
 // with an `EMAIL_CODE_ATTEMPTS_EXCEEDED` warning and returns the full email
-// report. Codes are compared case-insensitively (relevant for
-// `alphanumeric_code` sends); only the most recently sent code is valid.
+// report. Send the checks of one verification one at a time: wait for each
+// answer before sending the next code. The attempt limit counts the checks the
+// verification processes, in the order it processes them. Codes are compared
+// case-insensitively (relevant for `alphanumeric_code` sends); only the most
+// recently sent code is valid.
 //
 // **Outcomes.** `Approved` - correct code and no declining risk. `Declined` -
 // terminal: the code was correct but a declining risk matched (a `DECLINE`
@@ -143,14 +149,19 @@ func (r *EmailService) CheckCode(ctx context.Context, params EmailCheckCodeParam
 //
 // **How send and check pair up.** Verification state is keyed by your
 // application plus the `email` address - the check call does not take
-// `request_id`. Each new send creates a pending verification that lives for **5
-// minutes**: call the check with the same address and the code the user
-// received before the window closes. Calling send again for the same address
-// while a verification is pending generates a fresh code for that same
-// verification (`status: "Retry"`, same `request_id`); the previous code stops
-// working. At most one retry is attached this way (two sends total); a further
-// send starts a fresh verification with a new `request_id`. The 5-minute window
-// is measured from the first send and is not extended by retries.
+// `request_id`. Only verifications started by `/v3/email/send/` count: a
+// pending email step of a hosted verification session is never a retry
+// candidate here and is never checked by `/v3/email/check/`. If the only
+// pending verification for the address is a hosted step, a successful send
+// starts a new, billed verification. Each new send creates a pending
+// verification that lives for **5 minutes**: call the check with the same
+// address and the code the user received before the window closes. Calling send
+// again for the same address while a verification is pending generates a fresh
+// code for that same verification (`status: "Retry"`, same `request_id`); the
+// previous code stops working. At most one retry is attached this way (two
+// sends total); a further send starts a fresh verification with a new
+// `request_id`. The 5-minute window is measured from the first send and is not
+// extended by retries.
 //
 // **Deliverability pre-check.** Before anything is sent, the address goes
 // through syntax and DNS/MX validation. Addresses that cannot receive mail
@@ -452,7 +463,8 @@ type EmailCheckCodeParams struct {
 	// When `true`, also run email intelligence on the address: a risk score and its
 	// breach history. Billed as one `email_intelligence_api` unit per request
 	// ($0.05 at list price) in addition to this endpoint's own price. The request
-	// returns `403` when your balance cannot cover it.
+	// returns `403` when neither eligible credit nor available [AWS Marketplace
+	// funding](/console/billing#pay-through-aws-marketplace) covers it.
 	EnableEnrichment Opt[bool] `json:"enable_enrichment"`
 
 	// Action when the email intelligence risk score is above the threshold.

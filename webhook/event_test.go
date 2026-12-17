@@ -511,6 +511,23 @@ func bankLinkFieldsOf(t *testing.T, ev webhook.Event) webhook.BankLinkFields {
 	return webhook.BankLinkFields{}
 }
 
+// bankLinkConnectionIDsOf returns ConnectionIDs of a bank.link.* event.
+func bankLinkConnectionIDsOf(t *testing.T, ev webhook.Event) []string {
+	t.Helper()
+	switch e := ev.(type) {
+	case *webhook.BankLinkCompletedEvent:
+		return e.ConnectionIDs
+	case *webhook.BankLinkCancelledEvent:
+		return e.ConnectionIDs
+	case *webhook.BankLinkExpiredEvent:
+		return e.ConnectionIDs
+	case *webhook.BankLinkFailedEvent:
+		return e.ConnectionIDs
+	}
+	t.Fatalf("got %T", ev)
+	return nil
+}
+
 func mustTime(t *testing.T, s string) time.Time {
 	t.Helper()
 	v, err := time.Parse(time.RFC3339Nano, s)
@@ -607,6 +624,66 @@ func TestBankLinkRenewsConnection(t *testing.T) {
 				t.Fatalf("correlated connection = %q", got)
 			}
 		})
+	}
+}
+
+// TestBankLinkConnectionIDs: every bank.link.* event reads connection_ids in
+// order, and leaves it nil when the array is empty or the event was stored
+// before the field existed.
+func TestBankLinkConnectionIDs(t *testing.T) {
+	const second = "cccccccc-0000-4000-8000-000000000002"
+	tests := []struct {
+		key        string
+		connection string
+		want       []string
+	}{
+		{"bank.link.completed#multiple_institutions", bankConnectionID, []string{bankConnectionID, second}},
+		{"bank.link.completed#connection_ids", bankConnectionID, []string{bankConnectionID}},
+		{"bank.link.cancelled#connection_ids", "", nil},
+		{"bank.link.expired#connection_ids", "", nil},
+		{"bank.link.failed#connection_ids", "", nil},
+		// Stored before connection_ids existed.
+		{"bank.link.completed", bankConnectionID, nil},
+		{"bank.link.cancelled", "", nil},
+		{"bank.link.expired", "", nil},
+		{"bank.link.failed", "", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.key, func(t *testing.T) {
+			ev := bankCase(t, tt.key)
+			if got := bankLinkFieldsOf(t, ev).ConnectionID; got != tt.connection {
+				t.Errorf("ConnectionID = %q, want %q", got, tt.connection)
+			}
+			if got := bankLinkConnectionIDsOf(t, ev); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("ConnectionIDs = %#v, want %#v", got, tt.want)
+			}
+		})
+	}
+
+	// The cancelled, expired and failed deliveries above have no ids to read,
+	// so each type is also decoded with a list, and with values that are not
+	// a list of strings.
+	for _, typ := range []webhook.Type{
+		webhook.TypeBankLinkCompleted, webhook.TypeBankLinkCancelled,
+		webhook.TypeBankLinkExpired, webhook.TypeBankLinkFailed,
+	} {
+		for _, tt := range []struct {
+			name string
+			ids  any
+			want []string
+		}{
+			{"list", []any{bankConnectionID, second}, []string{bankConnectionID, second}},
+			{"mixed items", []any{bankConnectionID, 7, nil, second}, []string{bankConnectionID, second}},
+			{"null", nil, nil},
+			{"not an array", bankConnectionID, nil},
+		} {
+			t.Run(string(typ)+"/"+tt.name, func(t *testing.T) {
+				ev := verifyPayload(t, with(envelope(string(typ)), "data", map[string]any{"connection_ids": tt.ids}))
+				if got := bankLinkConnectionIDsOf(t, ev); !reflect.DeepEqual(got, tt.want) {
+					t.Fatalf("ConnectionIDs = %#v, want %#v", got, tt.want)
+				}
+			})
+		}
 	}
 }
 
