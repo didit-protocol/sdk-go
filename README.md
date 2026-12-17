@@ -314,8 +314,17 @@ prices, err := client.Pricing.BankVerification(ctx)
 The list prices of the ID verification methods and digital ID wallets also come from a public endpoint that needs no credentials. Pass the `ETag` of a price list you already hold as `IfNoneMatch` to get a `304 Not Modified` when nothing changed:
 
 ```go
-prices, err := client.Pricing.IDVerificationMethods(ctx, didit.PricingIDVerificationMethodsParams{})
+params := didit.PricingIDVerificationMethodsParams{IfNoneMatch: didit.String(cachedETag)}
+prices, err := client.Pricing.IDVerificationMethods(ctx, params)
+
+var apiErr *didit.APIStatusError
+if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotModified {
+	// Nothing changed: reuse the price list you cached with that ETag.
+	// prices is nil here, and the new ETag, if any, is in apiErr.Header.
+}
 ```
+
+A cache hit has no body, so the call returns nil prices and an `*didit.APIStatusError` with status `304`, not a price list. Leave `IfNoneMatch` unset to always read the current list.
 
 ## Database validation types
 
