@@ -26,7 +26,8 @@
 # A check that fails (for example a new operation without SDK naming, which the generator
 # reports by name) still opens the pull request, as a draft with the error in its Checks
 # section, so the fix (usually an openapi/overlay.json entry) can be pushed to the same
-# branch; the run then fails.
+# branch; the run then fails. A later run whose checks pass marks that draft ready, unless a
+# maintainer opened it as a draft or converted it to one (.github/scripts/spec-sync-ready.sh).
 #
 # Token: pull requests opened with the default GITHUB_TOKEN do not trigger CI (GitHub does
 # not start workflows from events caused by GITHUB_TOKEN). To get CI on the sync pull
@@ -185,6 +186,10 @@ jobs:
         if: steps.sync.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ secrets.SPEC_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+          # Converts to a draft and labels a draft this sync opens, so those events' actor is
+          # github-actions[bot] even when SPEC_SYNC_TOKEN opened the pull request
+          # (.github/scripts/spec-sync-ready.sh tells them apart from a maintainer's draft).
+          ACTIONS_TOKEN: ${{ github.token }}
           SYNC_DATE: ${{ steps.sync.outputs.date }}
           SYNC_TYPE: ${{ steps.sync.outputs.type }}
           CHECKS_FAILED: ${{ steps.checks.outputs.failed }}
@@ -245,16 +250,26 @@ jobs:
             if [ "$CHECKS_FAILED" = "true" ]; then
               draft=(--draft)
             fi
-            gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE" --head "$SYNC_BRANCH" \
-              --title "$title" --body-file "$body" "${draft[@]}"
+            url="$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE" --head "$SYNC_BRANCH" \
+              --title "$title" --body-file "$body" "${draft[@]}")"
+            echo "$url"
+            if [ "$CHECKS_FAILED" = "true" ]; then
+              GH_TOKEN="$ACTIONS_TOKEN" gh label create spec-sync-created-draft --repo "$GITHUB_REPOSITORY" \
+                --force --color C5DEF5 --description "Opened as a draft by the spec sync workflow"
+              GH_TOKEN="$ACTIONS_TOKEN" gh pr edit "${url##*/}" --repo "$GITHUB_REPOSITORY" \
+                --add-label spec-sync-created-draft
+            fi
             exit 0
           fi
           gh pr edit "$number" --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$body"
-          is_draft="$(gh pr view "$number" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')"
-          if [ "$CHECKS_FAILED" = "true" ] && [ "$is_draft" = "false" ]; then
-            gh pr ready "$number" --repo "$GITHUB_REPOSITORY" --undo
-          elif [ "$CHECKS_FAILED" != "true" ] && [ "$is_draft" = "true" ]; then
-            gh pr ready "$number" --repo "$GITHUB_REPOSITORY"
+          if [ "$CHECKS_FAILED" = "true" ]; then
+            is_draft="$(gh pr view "$number" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')"
+            if [ "$is_draft" = "false" ]; then
+              GH_TOKEN="$ACTIONS_TOKEN" gh pr ready "$number" --repo "$GITHUB_REPOSITORY" --undo
+            fi
+          else
+            # Clears only a draft the sync made, never a maintainer's.
+            bash .github/scripts/spec-sync-ready.sh "$number"
           fi
       - name: Fail the run when a check failed
         if: steps.checks.outputs.failed == 'true'
