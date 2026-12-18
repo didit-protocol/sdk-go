@@ -239,7 +239,21 @@ func (r *SessionsService) CancelFeatureOverride(ctx context.Context, sessionID s
 // provided, a verification invite email is sent. The session expires after
 // `session_expiration_time` seconds when the request sets it, otherwise after
 // the workflow's configured session expiration time. For KYB workflows,
-// `contact_details.phone` and `expected_details` are ignored.
+// `contact_details.phone` and the person-level `expected_details` fields are
+// ignored.
+//
+// **KYB registry country check:** on a KYB workflow, the company's country must
+// be offered by the first company registry step the applicant can reach: Didit
+// follows each path from the start of the workflow to its first company
+// registry step, and later registry steps on the same path do not count. When
+// the workflow starts with a branch, the check runs again from the path the
+// branch selects. The country checked is `expected_details.registry_country`
+// when you send it (a state-level code such as `US-DE` is checked as `US`);
+// otherwise it is the country of the business saved in your application under
+// `vendor_data`. When the check fails, the request returns `400` before any
+// session or link is created, with the message under
+// `expected_details.registry_country` or `vendor_data` respectively. A KYB
+// workflow without a company registry step skips the check.
 //
 //	POST /v3/session/
 func (r *SessionsService) Create(ctx context.Context, params SessionsCreateParams, opts ...option.RequestOption) (*SessionsCreateResponse, error) {
@@ -3197,7 +3211,10 @@ type SessionsCreateParamsExpectedDetails struct {
 	// Registry Search
 	// API](https://docs.didit.me/standalone-apis/kyb-registry-search). Pre-selects
 	// the registry country in Business Verification (KYB) workflows; ignored for
-	// KYC workflows.
+	// KYC workflows. When the KYB workflow's first company registry step does not
+	// offer the country (without its state), session creation fails with `400`,
+	// with the message nested under `expected_details.registry_country`. A KYB
+	// workflow without a company registry step skips the check.
 	RegistryCountry Opt[string] `json:"registry_country"`
 
 	// Expected registration number of the business in the company registry. For
