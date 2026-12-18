@@ -2,4 +2,4 @@
 package version
 
 // Version is the SDK version sent in the User-Agent and X-Didit-Client headers.
-const Version = "1.67.0" // x-release-please-version
+const Version = "1.68.0" // x-release-please-version
