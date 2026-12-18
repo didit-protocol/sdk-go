@@ -34,6 +34,9 @@ type IDVerificationService struct {
 // additionally screened for screen replays, printed copies, and portrait
 // manipulation.
 //
+// Read `id_verification.document_liveness_requested` to see whether the call
+// requested the forgery check.
+//
 // **Decision logic.** `status` is `Approved` unless at least one warning
 // resolves to a decline. Fraud and hard-failure risks always decline:
 // `DOCUMENT_EXPIRED`, `MINIMUM_AGE_NOT_MET` (only when `minimum_age` is sent),
@@ -455,6 +458,10 @@ type IDVerificationVerifyResponseIDVerification struct {
 	// Barcodes decoded from the document (PDF417, QR, …). Empty when the document
 	// has none or none could be read.
 	Barcodes []IDVerificationVerifyResponseIDVerificationBarcodes `json:"barcodes"`
+
+	// Effective value of `perform_document_liveness` (default `true`). A value of
+	// `false` means the caller disabled the forgery check.
+	DocumentLivenessRequested bool `json:"document_liveness_requested"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.

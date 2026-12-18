@@ -1425,9 +1425,10 @@ type TransactionDetail struct {
 	// time.
 	Metadata map[string]any `json:"metadata"`
 
-	// The `custom_properties` you supplied at create time. Each key is addressable
-	// in rule conditions as `custom_values.<key>`.
-	Props map[string]any `json:"props"`
+	// Your `custom_properties` plus screening results. Use `custom_values.<key>` in
+	// rule conditions. Exchange fields appear after wallet screening and reflect
+	// only the screened wallet's own attribution, never its counterparties.
+	Props TransactionDetailProps `json:"props"`
 
 	// Tags attached to the transaction (manually or by rules).
 	Tags []TransactionDetailTags `json:"tags"`
@@ -1573,6 +1574,29 @@ const (
 	TransactionDetailSeverityHigh     TransactionDetailSeverity = "HIGH"
 	TransactionDetailSeverityCritical TransactionDetailSeverity = "CRITICAL"
 )
+
+// TransactionDetailProps: Your `custom_properties` plus screening results. Use
+// `custom_values.<key>` in rule conditions. Exchange fields appear after wallet
+// screening and reflect only the screened wallet's own attribution, never its
+// counterparties.
+type TransactionDetailProps struct {
+	// True for attribution to a licensed exchange or licensed P2P exchange. False
+	// does not establish self-custody.
+	WalletLicensedExchange bool `json:"wallet_licensed_exchange"`
+
+	// Category of the wallet's own virtual asset service provider, or null without
+	// a VASP attribution.
+	WalletVASPCategory string `json:"wallet_vasp_category"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes TransactionDetailProps leniently.
+func (r *TransactionDetailProps) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
 
 // TransactionDetailTags is a response object.
 type TransactionDetailTags struct {
@@ -2087,9 +2111,27 @@ type TransactionDetailProviderResults struct {
 	Provider   string                                     `json:"provider"`
 	ResultType TransactionDetailProviderResultsResultType `json:"result_type"`
 	Status     string                                     `json:"status"`
-	Severity   string                                     `json:"severity"`
-	Score      int64                                      `json:"score"`
-	Summary    string                                     `json:"summary"`
+
+	// The provider result's severity. On `WALLET_SCREENING` and
+	// `TRANSACTION_SCREENING` results, a low band with `payload.sanctions_hit` true
+	// is a sanctions hit, not a clear.
+	Severity string `json:"severity"`
+
+	// The provider result's 0-100 score. On `WALLET_SCREENING` and
+	// `TRANSACTION_SCREENING` results it is the screening provider's own risk
+	// grade; a sanctions hit, including exposure through the address's funds, is
+	// reported separately in `payload.sanctions_hit`.
+	Score int64 `json:"score"`
+
+	// A short human-readable summary of the result. On a completed
+	// `TRANSACTION_SCREENING` result with no sanctions hit it can end with a note
+	// quoting a sanctions designation that the public block explorer tags on the
+	// transaction's own sender or receiver, for example `Explorer tag: sender "OFAC
+	// Blocked". This is a current public label, not this screening's verdict; check
+	// current sanctions status with wallet screening`. The note never changes
+	// `score`, `severity` or `payload.sanctions_hit`, which always come from the
+	// screening provider; the same text is in `payload.summary`.
+	Summary string `json:"summary"`
 
 	// Raw provider response payload.
 	Payload   map[string]any `json:"payload"`
@@ -3333,8 +3375,10 @@ type TransactionRuleConditionParam struct {
 	// (the counterparty VASP's country), counterparty_responsiveness (RESPONSIVE,
 	// UNRESPONSIVE or UNKNOWN), subject_days_since_previous_transaction, tags, and
 	// custom_values.<key> for any key submitted in custom_properties on transaction
-	// create. Country-code fields accept ISO-2 or ISO-3; both sides are normalized
-	// to ISO-3 before comparison. Required.
+	// create. After wallet screening, use custom_values.wallet_licensed_exchange
+	// (boolean) or custom_values.wallet_vasp_category (string or null) for the
+	// screened wallet’s own attribution. Country-code fields accept ISO-2 or ISO-3;
+	// both sides are normalized to ISO-3 before comparison. Required.
 	Field string `json:"field"`
 
 	// Comparison operator. in/not_in test membership (value may be a list or a
@@ -3963,8 +4007,10 @@ type TransactionRuleCondition struct {
 	// (the counterparty VASP's country), counterparty_responsiveness (RESPONSIVE,
 	// UNRESPONSIVE or UNKNOWN), subject_days_since_previous_transaction, tags, and
 	// custom_values.<key> for any key submitted in custom_properties on transaction
-	// create. Country-code fields accept ISO-2 or ISO-3; both sides are normalized
-	// to ISO-3 before comparison.
+	// create. After wallet screening, use custom_values.wallet_licensed_exchange
+	// (boolean) or custom_values.wallet_vasp_category (string or null) for the
+	// screened wallet’s own attribution. Country-code fields accept ISO-2 or ISO-3;
+	// both sides are normalized to ISO-3 before comparison.
 	Field string `json:"field"`
 
 	// Comparison operator. in/not_in test membership (value may be a list or a

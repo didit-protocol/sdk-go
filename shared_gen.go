@@ -824,6 +824,18 @@ const (
 // AMLScreeningHitsScoreBreakdown: Detailed breakdown of how the match_score was
 // calculated.
 type AMLScreeningHitsScoreBreakdown struct {
+	// Fields compared for a person hit. Possible values are name, date_of_birth,
+	// country and document_number.
+	ComparedFields []string `json:"compared_fields"`
+
+	// Fields unavailable for comparison because the source listing lacks them.
+	SourceMissingFields []string `json:"source_missing_fields"`
+
+	// Explanation for a person hit when neither date of birth nor document number
+	// was compared. Otherwise null. Company hits have no label. This note does not
+	// affect scoring or review routing.
+	MatchBasis string `json:"match_basis"`
+
 	// Raw name similarity percentage (0-100).
 	NameScore int64 `json:"name_score"`
 
@@ -2530,13 +2542,20 @@ type PhoneIntelligence struct {
 	// Normalized 0-100 risk score. Higher is riskier.
 	Score float64 `json:"score"`
 
-	// `Low`, `Medium` or `High`, derived from the score.
+	// Risk of the line type (for example mobile versus VoIP): `Low`, `Medium` or
+	// `High`. Reported on its own, not derived from `score`.
 	PhoneTypeRisk string `json:"phone_type_risk"`
 
-	// Inverse of the score, for dashboards that prefer higher is better.
+	// Line trust on a 0-100 scale where higher is more trusted. It is not derived
+	// from `score`: it counts the line risk flags found (short tenure, porting,
+	// unstable network) and can only be `100` (no flags), `67`, `33` or `0`
+	// (highest-risk band); each step down means more flags. A low `score` with a
+	// trust index of `100` is consistent. `null` when the signal is unavailable.
 	PhoneTrustIndex float64 `json:"phone_trust_index"`
 
-	// Stability of the line's network.
+	// Stability of the line on its network, from `0` to `8`, where higher means a
+	// longer-held, more stable line and lower means a newer or less stable one.
+	// Returned as received from the network data. `null` when unavailable.
 	NetworkStabilityIndex float64 `json:"network_stability_index"`
 
 	// Whether the line could be reached on its network at the time of the lookup:
@@ -2775,6 +2794,7 @@ const (
 	WebhookEventMessageStatusUpdated              WebhookEvent = "message.status.updated"
 	WebhookEventMessageReceived                   WebhookEvent = "message.received"
 	WebhookEventContactConsentUpdated             WebhookEvent = "contact.consent.updated"
+	WebhookEventWalletAlertTriggered              WebhookEvent = "wallet.alert.triggered"
 )
 
 // TravelRuleUtxo: The inputs and outputs of a UTXO transfer (BTC, LTC, BCH,

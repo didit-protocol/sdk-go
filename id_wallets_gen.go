@@ -656,7 +656,13 @@ type DigitalIDWalletAPIWalletVerificationResult struct {
 	// Stable machine-readable code when the sign-in did not complete. For UAE PASS,
 	// `client_changed` means the application's own UAE PASS client was disabled,
 	// deleted or replaced while the person was signing in: the sign-in fails and
-	// the workflow's fallback applies.
+	// the workflow's fallback applies. For live Digital Credentials verification, a
+	// malformed credential returns a failed result with an error code, not an HTTP
+	// error: `cose_algorithm_unsupported` when the issuer's signature algorithm is
+	// missing, not an integer or unsupported, `device_signature_invalid` when the
+	// device signature's algorithm is unsupported or malformed, and
+	// `issuer_chain_malformed` when an issuer certificate cannot be read. Sandbox
+	// submissions follow `sandbox_scenario` instead.
 	Error       string                             `json:"error"`
 	Interaction DigitalIDWalletAPIInteractionEnum  `json:"interaction"`
 	Simulated   bool                               `json:"simulated"`
@@ -664,8 +670,10 @@ type DigitalIDWalletAPIWalletVerificationResult struct {
 	NextAction  DigitalIDWalletAPIWalletNextAction `json:"next_action"`
 	Identity    DigitalIDWalletAPIWalletIdentity   `json:"identity"`
 
-	// The attributes the wallet shared, keyed as the wallet's catalog entry lists
-	// them. A UAE PASS sign-in returns the verified identity attributes `name_ar`,
+	// The attributes the wallet shared, keyed as the wallet sent them (MitID sends
+	// `name`, `birthdate`, `uuid` and `sub`, among others; the normalized
+	// `full_name` and `date_of_birth` are on the ID verification result). A UAE
+	// PASS sign-in returns the verified identity attributes `name_ar`,
 	// `emirates_id_number` (absent for visitors), `nationality`, `gender`,
 	// `document_type`, `document_issue_date`, `document_expiry_date` and
 	// `user_type` (`SOP2` or `SOP3`), alongside the normalized `full_name` and

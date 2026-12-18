@@ -354,6 +354,21 @@ func TestMessagesTelegramLinksCreate(t *testing.T) {
 	expectFields(t, res.JSON, []string{"url", "expires_at"})
 }
 
+func TestMessagesTemplatesCreate(t *testing.T) {
+	client, mock := newMockClient(t, 201, "application/json", `{"id":"3b7f2c1e-9d4a-4e6b-8a15-6c0d2f9e7a42","name":"Order shipped","description":"Sent when an order leaves the warehouse.","channels":["email","sms","whatsapp"],"languages":["en"],"variables":["order_number","customer"],"variable_examples":{"customer":"Ana","order_number":"1042"},"whatsapp":{"status":"pending","reason":""},"version":1,"contents":[{"channel":"email","language":"en","subject":"Order {{order_number}} ships today","body":"Hi {{customer}},\n\nyour order {{order_number}} ships today.","whatsapp":null,"updated_at":"2026-11-21T10:00:00Z"},{"channel":"sms","language":"en","subject":null,"body":"Hi {{customer}}, order {{order_number}} ships today.","whatsapp":null,"updated_at":"2026-11-21T10:00:00Z"},{"channel":"whatsapp","language":"en","subject":null,"body":"Hi {{customer}}, order {{order_number}} ships today.","whatsapp":{"status":"pending","reason":""},"updated_at":"2026-11-21T10:00:00Z"}],"created_at":"2026-11-21T10:00:00Z","updated_at":"2026-11-21T10:00:00Z"}`)
+	var params didit.CreateMessageTemplateRequest
+	mustUnmarshal(t, `{"name":"Order shipped","description":"Sent when an order leaves the warehouse.","variable_examples":{"customer":"Ana","order_number":"1042"},"contents":[{"channel":"email","language":"en","subject":"Order {{order_number}} ships today","body":"Hi {{customer}},\n\nyour order {{order_number}} ships today."},{"channel":"sms","language":"en","body":"Hi {{customer}}, order {{order_number}} ships today."},{"channel":"whatsapp","language":"en","body":"Hi {{customer}}, order {{order_number}} ships today."}]}`, &params)
+	res, err := client.Messages.Templates.Create(context.Background(), params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := mock.single(t)
+	req.expect(t, "POST", "/v3/messages/templates/")
+	req.expectAPIKey(t)
+	req.expectJSON(t, `{"name":"Order shipped","description":"Sent when an order leaves the warehouse.","variable_examples":{"customer":"Ana","order_number":"1042"},"contents":[{"channel":"email","language":"en","subject":"Order {{order_number}} ships today","body":"Hi {{customer}},\n\nyour order {{order_number}} ships today."},{"channel":"sms","language":"en","body":"Hi {{customer}}, order {{order_number}} ships today."},{"channel":"whatsapp","language":"en","body":"Hi {{customer}}, order {{order_number}} ships today."}]}`)
+	expectFields(t, res.JSON, []string{"id", "name", "description", "channels", "languages", "variables", "variable_examples", "whatsapp", "version", "contents", "created_at", "updated_at"})
+}
+
 func TestMessagesTemplatesDelete(t *testing.T) {
 	client, mock := newMockClient(t, 204, "", ``)
 	if err := client.Messages.Templates.Delete(context.Background(), "template-id-1"); err != nil {

@@ -400,6 +400,7 @@ const (
 	WebhookCreateRequestEventsMessageStatusUpdated              WebhookCreateRequestEvents = "message.status.updated"
 	WebhookCreateRequestEventsMessageReceived                   WebhookCreateRequestEvents = "message.received"
 	WebhookCreateRequestEventsContactConsentUpdated             WebhookCreateRequestEvents = "contact.consent.updated"
+	WebhookCreateRequestEventsWalletAlertTriggered              WebhookCreateRequestEvents = "wallet.alert.triggered"
 	WebhookCreateRequestEventsEmpty                             WebhookCreateRequestEvents = "*"
 )
 
