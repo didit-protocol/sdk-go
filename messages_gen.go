@@ -658,6 +658,29 @@ type MessagesTemplatesService struct {
 	client *Client
 }
 
+// Create: Create a message template.
+//
+// One message, written once, with a text per channel (SMS, WhatsApp, email) and
+// language. Name your own `{{variables}}` (letters, digits and `_`) and give an
+// example of each in `variable_examples`: WhatsApp reviews each WhatsApp text
+// with them, so a WhatsApp text cannot be sent until it is approved (see
+// `whatsapp.status`). Send a message from the template with `template_id` and
+// `variables` on `POST /v3/messages/`.
+//
+// Names do not have to be unique: each call creates a new template with its own
+// `id`. To retry safely, send an `Idempotency-Key`.
+//
+// A scoped API key needs write access to messages.
+//
+//	POST /v3/messages/templates/
+func (r *MessagesTemplatesService) Create(ctx context.Context, params CreateMessageTemplateRequest, opts ...option.RequestOption) (*MessageTemplate, error) {
+	res := new(MessageTemplate)
+	if _, err := r.client.do(ctx, &apiRequest{method: http.MethodPost, path: "/v3/messages/templates/", params: params, body: bodyJSON}, res, opts); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
 // Delete: Delete a message template.
 //
 // Delete the template. Messages already sent keep their history, with no
@@ -2188,60 +2211,65 @@ func (r *TelegramLink) UnmarshalJSON(data []byte) error {
 	return unmarshalResponse(data, r, &r.JSON)
 }
 
-// MessagesTemplatesListParams holds the parameters of
-// Client.Messages.Templates.List.
-type MessagesTemplatesListParams struct {
-	// The state of WhatsApp's review of the whole template, not of one of its
-	// texts: the most serious state any of its WhatsApp texts carries, in this
-	// order: rejected, disabled, paused, pending (`in_review` here), draft. A
-	// template with a WhatsApp text that none of them applies to is `approved`.
-	// `no_review` selects the templates with no WhatsApp text, so nothing is
-	// reviewed. A template whose state is `disabled` has no filter value of its
-	// own, and `status=disabled` answers `400`.
-	Status Opt[MessagesTemplatesListParamsStatus] `json:"-" query:"status"`
+// CreateMessageTemplateRequest: A new template: its name and at least one text.
+// Add an example for each variable a WhatsApp text uses, except `app_name`.
+type CreateMessageTemplateRequest struct {
+	// Your name for the template. It does not have to be unique. Required.
+	Name        string      `json:"name"`
+	Description Opt[string] `json:"description"`
 
-	// Only the templates with a text on this channel. With `locale`, both must
-	// match the same text: `channel=sms&locale=es` does not select a template whose
-	// SMS text is English and whose Spanish text is on WhatsApp. A template holds
-	// SMS, WhatsApp and email texts, so `telegram` matches no template.
-	Channel Opt[MessagesTemplatesListParamsChannel] `json:"-" query:"channel"`
+	// Examples are optional for variables used only in SMS or email. WhatsApp
+	// requires an example for each variable in a WhatsApp text except `app_name`.
+	// Each example must name a variable used by at least one text. A template can
+	// hold up to 500 examples. Each text can use up to 50 distinct variables plus
+	// `app_name`. Didit fills `app_name` with your application's name by default.
+	// If you supply it when sending, it counts toward the limit of 50 values per
+	// send.
+	VariableExamples Opt[map[string]string] `json:"variable_examples"`
 
-	// Only the templates with a text in this BCP-47 language tag, for example `es`
-	// or `pt-BR`. With `channel`, both must match the same text.
-	Locale Opt[string] `json:"-" query:"locale"`
-	Limit  Opt[int64]  `json:"-" query:"limit"`
-	Offset Opt[int64]  `json:"-" query:"offset"`
+	// Every text the template has: one per channel and language. Required.
+	Contents []MessageTemplateContentInput `json:"contents"`
 }
 
 // MarshalJSON encodes the fields that are set.
-func (r MessagesTemplatesListParams) MarshalJSON() ([]byte, error) {
+func (r CreateMessageTemplateRequest) MarshalJSON() ([]byte, error) {
 	return marshalParams(r)
 }
 
-// MessagesTemplatesListParamsStatus is a string with known values below. The
+// MessageTemplateContentInput: One text of a template, for one channel and one
+// language.
+type MessageTemplateContentInput struct {
+	// Required.
+	Channel MessageTemplateContentInputChannel `json:"channel"`
+
+	// Two or three lowercase letters, optionally a hyphen and two to four letters:
+	// `en`, `pt-BR`, `zh-Hant`. A region is stored in its usual spelling, so
+	// `pt-br` is `pt-BR`. Required.
+	Language string `json:"language"`
+
+	// Email only: the subject line. It may use the same `{{variables}}`.
+	Subject Opt[string] `json:"subject"`
+
+	// The text. Write `{{variables}}` with names you choose (letters, digits and
+	// `_`). At most 1,000 characters on SMS, 4,096 on WhatsApp, and 10,000 on
+	// email. Required.
+	Body string `json:"body"`
+}
+
+// MarshalJSON encodes the fields that are set.
+func (r MessageTemplateContentInput) MarshalJSON() ([]byte, error) {
+	return marshalParams(r)
+}
+
+// MessageTemplateContentInputChannel is a string with known values below. The
 // set is open: other values may appear and never cause an error.
-type MessagesTemplatesListParamsStatus string
+type MessageTemplateContentInputChannel string
 
-// Known values of MessagesTemplatesListParamsStatus.
+// Known values of MessageTemplateContentInputChannel.
 const (
-	MessagesTemplatesListParamsStatusApproved MessagesTemplatesListParamsStatus = "approved"
-	MessagesTemplatesListParamsStatusInReview MessagesTemplatesListParamsStatus = "in_review"
-	MessagesTemplatesListParamsStatusRejected MessagesTemplatesListParamsStatus = "rejected"
-	MessagesTemplatesListParamsStatusPaused   MessagesTemplatesListParamsStatus = "paused"
-	MessagesTemplatesListParamsStatusDraft    MessagesTemplatesListParamsStatus = "draft"
-	MessagesTemplatesListParamsStatusNoReview MessagesTemplatesListParamsStatus = "no_review"
-)
-
-// MessagesTemplatesListParamsChannel is a string with known values below. The
-// set is open: other values may appear and never cause an error.
-type MessagesTemplatesListParamsChannel string
-
-// Known values of MessagesTemplatesListParamsChannel.
-const (
-	MessagesTemplatesListParamsChannelSMS      MessagesTemplatesListParamsChannel = "sms"
-	MessagesTemplatesListParamsChannelWhatsapp MessagesTemplatesListParamsChannel = "whatsapp"
-	MessagesTemplatesListParamsChannelTelegram MessagesTemplatesListParamsChannel = "telegram"
-	MessagesTemplatesListParamsChannelEmail    MessagesTemplatesListParamsChannel = "email"
+	MessageTemplateContentInputChannelSMS      MessageTemplateContentInputChannel = "sms"
+	MessageTemplateContentInputChannelWhatsapp MessageTemplateContentInputChannel = "whatsapp"
+	MessageTemplateContentInputChannelEmail    MessageTemplateContentInputChannel = "email"
 )
 
 // MessageTemplate: A message you write once and send in several channels and
@@ -2369,6 +2397,62 @@ const (
 	MessageTemplateContentChannelEmail    MessageTemplateContentChannel = "email"
 )
 
+// MessagesTemplatesListParams holds the parameters of
+// Client.Messages.Templates.List.
+type MessagesTemplatesListParams struct {
+	// The state of WhatsApp's review of the whole template, not of one of its
+	// texts: the most serious state any of its WhatsApp texts carries, in this
+	// order: rejected, disabled, paused, pending (`in_review` here), draft. A
+	// template with a WhatsApp text that none of them applies to is `approved`.
+	// `no_review` selects the templates with no WhatsApp text, so nothing is
+	// reviewed. A template whose state is `disabled` has no filter value of its
+	// own, and `status=disabled` answers `400`.
+	Status Opt[MessagesTemplatesListParamsStatus] `json:"-" query:"status"`
+
+	// Only the templates with a text on this channel. With `locale`, both must
+	// match the same text: `channel=sms&locale=es` does not select a template whose
+	// SMS text is English and whose Spanish text is on WhatsApp. A template holds
+	// SMS, WhatsApp and email texts, so `telegram` matches no template.
+	Channel Opt[MessagesTemplatesListParamsChannel] `json:"-" query:"channel"`
+
+	// Only the templates with a text in this BCP-47 language tag, for example `es`
+	// or `pt-BR`. With `channel`, both must match the same text.
+	Locale Opt[string] `json:"-" query:"locale"`
+	Limit  Opt[int64]  `json:"-" query:"limit"`
+	Offset Opt[int64]  `json:"-" query:"offset"`
+}
+
+// MarshalJSON encodes the fields that are set.
+func (r MessagesTemplatesListParams) MarshalJSON() ([]byte, error) {
+	return marshalParams(r)
+}
+
+// MessagesTemplatesListParamsStatus is a string with known values below. The
+// set is open: other values may appear and never cause an error.
+type MessagesTemplatesListParamsStatus string
+
+// Known values of MessagesTemplatesListParamsStatus.
+const (
+	MessagesTemplatesListParamsStatusApproved MessagesTemplatesListParamsStatus = "approved"
+	MessagesTemplatesListParamsStatusInReview MessagesTemplatesListParamsStatus = "in_review"
+	MessagesTemplatesListParamsStatusRejected MessagesTemplatesListParamsStatus = "rejected"
+	MessagesTemplatesListParamsStatusPaused   MessagesTemplatesListParamsStatus = "paused"
+	MessagesTemplatesListParamsStatusDraft    MessagesTemplatesListParamsStatus = "draft"
+	MessagesTemplatesListParamsStatusNoReview MessagesTemplatesListParamsStatus = "no_review"
+)
+
+// MessagesTemplatesListParamsChannel is a string with known values below. The
+// set is open: other values may appear and never cause an error.
+type MessagesTemplatesListParamsChannel string
+
+// Known values of MessagesTemplatesListParamsChannel.
+const (
+	MessagesTemplatesListParamsChannelSMS      MessagesTemplatesListParamsChannel = "sms"
+	MessagesTemplatesListParamsChannelWhatsapp MessagesTemplatesListParamsChannel = "whatsapp"
+	MessagesTemplatesListParamsChannelTelegram MessagesTemplatesListParamsChannel = "telegram"
+	MessagesTemplatesListParamsChannelEmail    MessagesTemplatesListParamsChannel = "email"
+)
+
 // UpdateMessageTemplateRequest: Send the fields you want to update. Supplying
 // `contents` replaces all texts, and supplying `variable_examples` replaces all
 // examples. If you replace `contents` and omit `variable_examples`, Didit keeps
@@ -2395,39 +2479,3 @@ type UpdateMessageTemplateRequest struct {
 func (r UpdateMessageTemplateRequest) MarshalJSON() ([]byte, error) {
 	return marshalParams(r)
 }
-
-// MessageTemplateContentInput: One text of a template, for one channel and one
-// language.
-type MessageTemplateContentInput struct {
-	// Required.
-	Channel MessageTemplateContentInputChannel `json:"channel"`
-
-	// Two or three lowercase letters, optionally a hyphen and two to four letters:
-	// `en`, `pt-BR`, `zh-Hant`. A region is stored in its usual spelling, so
-	// `pt-br` is `pt-BR`. Required.
-	Language string `json:"language"`
-
-	// Email only: the subject line. It may use the same `{{variables}}`.
-	Subject Opt[string] `json:"subject"`
-
-	// The text. Write `{{variables}}` with names you choose (letters, digits and
-	// `_`). At most 1,000 characters on SMS, 4,096 on WhatsApp, and 10,000 on
-	// email. Required.
-	Body string `json:"body"`
-}
-
-// MarshalJSON encodes the fields that are set.
-func (r MessageTemplateContentInput) MarshalJSON() ([]byte, error) {
-	return marshalParams(r)
-}
-
-// MessageTemplateContentInputChannel is a string with known values below. The
-// set is open: other values may appear and never cause an error.
-type MessageTemplateContentInputChannel string
-
-// Known values of MessageTemplateContentInputChannel.
-const (
-	MessageTemplateContentInputChannelSMS      MessageTemplateContentInputChannel = "sms"
-	MessageTemplateContentInputChannelWhatsapp MessageTemplateContentInputChannel = "whatsapp"
-	MessageTemplateContentInputChannelEmail    MessageTemplateContentInputChannel = "email"
-)

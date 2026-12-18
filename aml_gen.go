@@ -432,10 +432,10 @@ type AMLScreenResponseAMLHits struct {
 
 	// How `match_score` was computed. Name, date of birth, and country each
 	// contribute `<component>_score` × `<component>_weight_normalized` points;
-	// weights are re-normalized when a component is missing from the screened data.
-	// The document number is not weighted - it acts as a 'golden key': `MATCH`
-	// overrides the score to 100, `NEUTRAL` leaves it unchanged, `HARD_MISMATCH`
-	// applies a penalty.
+	// weights are re-normalized when a component cannot be compared. The document
+	// number is not weighted - it acts as a 'golden key': `MATCH` overrides the
+	// score to 100, `NEUTRAL` leaves it unchanged, `HARD_MISMATCH` applies a
+	// penalty.
 	ScoreBreakdown AMLScreenResponseAMLHitsScoreBreakdown `json:"score_breakdown"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
@@ -556,10 +556,22 @@ const (
 // AMLScreenResponseAMLHitsScoreBreakdown: How `match_score` was computed. Name,
 // date of birth, and country each contribute `<component>_score` ×
 // `<component>_weight_normalized` points; weights are re-normalized when a
-// component is missing from the screened data. The document number is not
-// weighted - it acts as a 'golden key': `MATCH` overrides the score to 100,
-// `NEUTRAL` leaves it unchanged, `HARD_MISMATCH` applies a penalty.
+// component cannot be compared. The document number is not weighted - it acts
+// as a 'golden key': `MATCH` overrides the score to 100, `NEUTRAL` leaves it
+// unchanged, `HARD_MISMATCH` applies a penalty.
 type AMLScreenResponseAMLHitsScoreBreakdown struct {
+	// Fields compared for a person hit. Possible values are name, date_of_birth,
+	// country and document_number.
+	ComparedFields []string `json:"compared_fields"`
+
+	// Fields unavailable for comparison because the source listing lacks them.
+	SourceMissingFields []string `json:"source_missing_fields"`
+
+	// Explanation for a person hit when neither date of birth nor document number
+	// was compared. Otherwise null. Company hits have no label. This note does not
+	// affect scoring or review routing.
+	MatchBasis string `json:"match_basis"`
+
 	// Raw name similarity (0-100).
 	NameScore int64 `json:"name_score"`
 

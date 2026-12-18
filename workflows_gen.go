@@ -192,15 +192,19 @@ type SimpleWorkflowFeature struct {
 	// Feature to run. Use the uppercase values shown here. Required.
 	Feature SimpleWorkflowFeatureFeature `json:"feature"`
 
-	// Feature-specific settings. For `QUESTIONNAIRE`, include `questionnaire_uuid`
-	// with the `questionnaire_id` returned by the questionnaire create endpoint.
-	// For `SIGNATURE`, a workflow that goes live needs a document to sign: set
-	// `signature_documents_source` to `session` or `both` so each session can bring
-	// its own, or send `status: "draft"` and add the documents before you publish.
-	// `signature_level: "aes"` is refused with `aes_not_available` while
-	// `signature_availability.aes` is `false` on the workflow. For
-	// `BANK_VERIFICATION`, `bank_countries` is a whitelist: an empty map offers no
-	// bank and runs no check; see [Bank
+	// Feature-specific settings. For `AGE_ESTIMATION`, set
+	// `face_match_score_decline_threshold` (default 30) and
+	// `face_match_score_review_threshold` (default 60) for the ID fallback match.
+	// For `AML`, set `is_aml_adverse_media_enabled` to `false` to skip adverse
+	// media in KYC or KYB sessions. It defaults to `true`. For `QUESTIONNAIRE`,
+	// include `questionnaire_uuid` with the `questionnaire_id` returned by the
+	// questionnaire create endpoint. For `SIGNATURE`, a workflow that goes live
+	// needs a document to sign: set `signature_documents_source` to `session` or
+	// `both` so each session can bring its own, or send `status: "draft"` and add
+	// the documents before you publish. `signature_level: "aes"` is refused with
+	// `aes_not_available` while `signature_availability.aes` is `false` on the
+	// workflow. For `BANK_VERIFICATION`, `bank_countries` is a whitelist: an empty
+	// map offers no bank and runs no check; see [Bank
 	// Verification](/management-api/workflows/feature-configs#bank-verification)
 	// for every key. The node is accepted only on an account where Bank
 	// Verification is enabled. For `OCR`, `methods` selects which ID Verification

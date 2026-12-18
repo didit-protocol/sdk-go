@@ -1914,7 +1914,8 @@ type SessionsSignaturesService struct {
 // `sha256_signed` before returning it.
 //
 // Works for User Verification (KYC) and Business Verification (KYB) sessions.
-// Needs `read:sessions`; your API key works. See the [E-signature
+// Your custom-access API key needs **Sessions** read, **Media** read and
+// **Decisions** read. See the [E-signature
 // report](/core-technology/electronic-signature/report-electronic-signature#download-the-signed-documents).
 //
 // The response is a file (application/pdf). Read it from the returned
@@ -1935,8 +1936,9 @@ func (r *SessionsSignaturesService) DownloadDocument(ctx context.Context, sessio
 // `signatures[]`.
 //
 // Always pass `signature_id` when a Business Verification step has several
-// signers: without it, the route picks one of the step's signers. Needs
-// `read:sessions`; your API key works.
+// signers: without it, the route picks one of the step's signers. Your
+// custom-access API key needs **Sessions** read, **Media** read and
+// **Decisions** read.
 //
 // The response is a file (application/pdf). Read it from the returned
 // response's body and close it.
@@ -1949,8 +1951,9 @@ func (r *SessionsSignaturesService) DownloadEvidence(ctx context.Context, sessio
 // DownloadFieldImage: Download a signature image.
 //
 // Download the signature or initials a signer applied to a field, as PNG. Use
-// the `image_url` of the field in `signatures[].documents[].fields[]`. Needs
-// `read:sessions`; your API key works.
+// the `image_url` of the field in `signatures[].documents[].fields[]`. Your
+// custom-access API key needs **Sessions** read, **Media** read and
+// **Decisions** read.
 //
 // The response is a file (image/png). Read it from the returned response's body
 // and close it.
@@ -1971,8 +1974,9 @@ func (r *SessionsSignaturesService) DownloadFieldImage(ctx context.Context, sess
 // to check one signer; without it, every signer of the step is checked, and the
 // call fails if any of them hasn't signed.
 //
-// Needs `write:sessions`; your API key works. In the console it's the
-// **Validate again** button.
+// Your custom-access API key needs **Sessions** write and **Decisions** write
+// to save the updated result. You can revalidate without **Media** access. In
+// the console it's the **Validate again** button.
 //
 //	POST /v3/session/{sessionId}/signatures/{nodeId}/validate/
 func (r *SessionsSignaturesService) Validate(ctx context.Context, sessionID string, nodeID string, params SessionsSignaturesValidateParams, opts ...option.RequestOption) (*SessionsSignaturesValidateResponse, error) {
@@ -4417,6 +4421,12 @@ type SessionDecision struct {
 	// singular `questionnaire` object. `null` until at least one questionnaire step
 	// has produced data. Each item is the full report, including `node_id`, the
 	// questionnaire metadata, sections with form elements, and the user's answers.
+	// Items are grouped by the path the user submitted, in the order the
+	// questionnaire graph visits them: each item sits under the section header the
+	// user actually passed before reaching it, so an answer in one branch never
+	// appears under another branch's header. This also applies to the `decision` in
+	// status webhooks and to sessions completed earlier. Questionnaires without a
+	// graph keep the order their elements were created in.
 	QuestionnaireResponses []SessionDecisionQuestionnaireResponses `json:"questionnaire_responses"`
 
 	// Bank Verification results, one item per Bank Verification step, for User and
@@ -5297,6 +5307,11 @@ type SessionDecisionIDVerifications struct {
 	// none was read.
 	Barcodes []map[string]any `json:"barcodes"`
 
+	// Whether the capture requested the forgery check. If `false`, the caller
+	// disabled it and `document_liveness` is `null`. If `true`, check the scores
+	// for the result. A null flag means the request setting is unknown.
+	DocumentLivenessRequested bool `json:"document_liveness_requested"`
+
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
 	JSON ResponseJSON `json:"-"`
@@ -5559,8 +5574,10 @@ type SessionDecisionIDVerificationsWalletVerification struct {
 	// Whether the signed assertion the wallet returned validated.
 	SignatureValid bool `json:"signature_valid"`
 
-	// The attributes the wallet shared, keyed as the wallet's catalog entry lists
-	// them. A UAE PASS sign-in returns the verified identity attributes `name_ar`,
+	// The attributes the wallet shared, keyed as the wallet sent them (MitID sends
+	// `name`, `birthdate`, `uuid` and `sub`, among others; the normalized
+	// `full_name` and `date_of_birth` are on the ID verification result). A UAE
+	// PASS sign-in returns the verified identity attributes `name_ar`,
 	// `emirates_id_number` (absent for visitors), `nationality`, `gender`,
 	// `document_type`, `document_issue_date`, `document_expiry_date` and
 	// `user_type` (`SOP2` or `SOP3`), alongside the normalized `full_name` and
@@ -18479,10 +18496,12 @@ type SessionsImportsCreateParams struct {
 	SourceFormat Opt[SessionsImportsCreateParamsSourceFormat] `json:"source_format"`
 
 	// HTTPS URL of the file, resolving to a public address (private/loopback
-	// networks are rejected). Required for a file import and for a provider
-	// migration whose provider is read from uploaded record IDs or an export file
-	// (`GET /v3/session/imports/providers/` gives each provider's mode). Not needed
-	// when `source` is `provider` and Didit reads the account with `credentials`.
+	// networks are rejected). Redirects are not followed: a URL that answers with
+	// any 3xx status fails the import. Required for a file import and for a
+	// provider migration whose provider is read from uploaded record IDs or an
+	// export file (`GET /v3/session/imports/providers/` gives each provider's
+	// mode). Not needed when `source` is `provider` and Didit reads the account
+	// with `credentials`.
 	SourceFileURL Opt[string] `json:"source_file_url"`
 
 	// `provider` makes this a migration from another identity verification

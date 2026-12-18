@@ -78,10 +78,13 @@ type DatabaseValidationService struct {
 //
 // **Billing.** Per-service: each service that returns a billable result is
 // charged its own catalog price. Failed or skipped services are not billed, and
-// requests rejected with `400` cost nothing. Before a live call, Didit checks
-// whether eligible credit or available [AWS Marketplace
-// funding](/console/billing#pay-through-aws-marketplace) covers the total
-// admission price for the selected services (see `403`).
+// requests rejected with `400` cost nothing. That includes a service whose
+// first source does not hold everyone, finds no match and hands the check to a
+// second source that then does not answer: the service ends
+// `REGISTRY_UNAVAILABLE` and the first source's no-match is not billed. Before
+// a live call, Didit checks whether eligible credit or available [AWS
+// Marketplace funding](/console/billing#pay-through-aws-marketplace) covers the
+// total admission price for the selected services (see `403`).
 //
 // **Failures.** When no selected service returned a result, `validation_errors`
 // lists every error, and the response is HTTP `400` when every one of them is
@@ -615,11 +618,15 @@ type DatabaseValidationValidateResponseDatabaseValidation struct {
 	// partial-match warning carries a name mismatch from a registry that returns
 	// the holder's own name (`per_dni` or `bra_cpf` confirmed the identification
 	// number but returned a different name; when the aggregate `match_type` is
-	// `no_match`, the no-match warning and `no_match_action` apply instead).
-	// `Approved` otherwise, including a request in which no service compared a
-	// field and no warning applies (an outcome-only screening with no hit) and a
-	// lone `DOCUMENT_NOT_FOUND` sent with `no_match_action: NO_ACTION`. A request
-	// that selected several services can be `Approved` on one service's match while
+	// `no_match`, the no-match warning and `no_match_action` apply instead). A
+	// service whose first source found no match and whose second source then did
+	// not answer is such a check: it ends `REGISTRY_UNAVAILABLE`, raises no
+	// no-match warning and is not declined by `no_match_action`, so as the only
+	// selected service it puts the request `In Review`. `Approved` otherwise,
+	// including a request in which no service compared a field and no warning
+	// applies (an outcome-only screening with no hit) and a lone
+	// `DOCUMENT_NOT_FOUND` sent with `no_match_action: NO_ACTION`. A request that
+	// selected several services can be `Approved` on one service's match while
 	// another was unavailable, so check `warnings`, `errors` and each
 	// `outcome_code` too.
 	Status DatabaseValidationValidateResponseDatabaseValidationStatus `json:"status"`
@@ -655,9 +662,12 @@ type DatabaseValidationValidateResponseDatabaseValidation struct {
 	// `full_match`. A service that compared nothing (an `INCONCLUSIVE` answer, an
 	// outcome-only screening) does not contribute, so `match_type` can be `null`,
 	// or report another service's match while the inconclusive service still sends
-	// the request to review. `mex_sat_taxpayer_lists`, a screening, counts only
-	// when it is the only service named. It is a comparison, not the decision: read
-	// `status`.
+	// the request to review. A service that ends `REGISTRY_UNAVAILABLE` does not
+	// contribute either, including one whose first source found no match before its
+	// second source failed to answer: that no-match is not counted, so with that
+	// service alone `match_type` is `null`, not `no_match`.
+	// `mex_sat_taxpayer_lists`, a screening, counts only when it is the only
+	// service named. It is a comparison, not the decision: read `status`.
 	MatchType DatabaseValidationValidateResponseDatabaseValidationMatchType `json:"match_type"`
 
 	// Shape depends on `save_api_request`. **`true` (default):** an array of
@@ -677,9 +687,20 @@ type DatabaseValidationValidateResponseDatabaseValidation struct {
 	Validations any `json:"validations"`
 
 	// `DATABASE_VALIDATION_NO_MATCH` or `DATABASE_VALIDATION_PARTIAL_MATCH` when
-	// applicable. A full match can still carry warnings: the partial-match warning
-	// when `per_dni` or `bra_cpf` confirmed the number under another holder's name
-	// while another service matched in full, or a warning about another service's
+	// applicable, and `COULD_NOT_PERFORM_DATABASE_VALIDATION` when the request is
+	// left with nothing to compare because a check could not be performed, for
+	// example when the only selected service came back `REGISTRY_UNAVAILABLE`. A
+	// service that could not be performed beside another service's match can raise
+	// no warning, and the request can still be `Approved`: to find partial
+	// failures, compare the services you requested with `services_used`, then read
+	// `database_validation.errors` and, when `save_api_request` is `true`, each
+	// service's `outcome_code`. A service whose first source found no match and
+	// whose second source then did not answer raises no
+	// `DATABASE_VALIDATION_NO_MATCH`: it ends `REGISTRY_UNAVAILABLE`, and as the
+	// only selected service it raises `COULD_NOT_PERFORM_DATABASE_VALIDATION`. A
+	// full match can still carry warnings: the partial-match warning when `per_dni`
+	// or `bra_cpf` confirmed the number under another holder's name while another
+	// service matched in full, or a warning about another service's
 	// superseded-document or unconfirmed answer.
 	Warnings []DatabaseValidationValidateResponseDatabaseValidationWarnings `json:"warnings"`
 
@@ -753,11 +774,15 @@ func (r *DatabaseValidationValidateResponseDatabaseValidation) UnmarshalJSON(dat
 // partial-match warning carries a name mismatch from a registry that returns
 // the holder's own name (`per_dni` or `bra_cpf` confirmed the identification
 // number but returned a different name; when the aggregate `match_type` is
-// `no_match`, the no-match warning and `no_match_action` apply instead).
-// `Approved` otherwise, including a request in which no service compared a
-// field and no warning applies (an outcome-only screening with no hit) and a
-// lone `DOCUMENT_NOT_FOUND` sent with `no_match_action: NO_ACTION`. A request
-// that selected several services can be `Approved` on one service's match while
+// `no_match`, the no-match warning and `no_match_action` apply instead). A
+// service whose first source found no match and whose second source then did
+// not answer is such a check: it ends `REGISTRY_UNAVAILABLE`, raises no
+// no-match warning and is not declined by `no_match_action`, so as the only
+// selected service it puts the request `In Review`. `Approved` otherwise,
+// including a request in which no service compared a field and no warning
+// applies (an outcome-only screening with no hit) and a lone
+// `DOCUMENT_NOT_FOUND` sent with `no_match_action: NO_ACTION`. A request that
+// selected several services can be `Approved` on one service's match while
 // another was unavailable, so check `warnings`, `errors` and each
 // `outcome_code` too.
 //
@@ -808,9 +833,13 @@ const (
 // service's full match can still make the request `full_match`. A service that
 // compared nothing (an `INCONCLUSIVE` answer, an outcome-only screening) does
 // not contribute, so `match_type` can be `null`, or report another service's
-// match while the inconclusive service still sends the request to review.
-// `mex_sat_taxpayer_lists`, a screening, counts only when it is the only
-// service named. It is a comparison, not the decision: read `status`.
+// match while the inconclusive service still sends the request to review. A
+// service that ends `REGISTRY_UNAVAILABLE` does not contribute either,
+// including one whose first source found no match before its second source
+// failed to answer: that no-match is not counted, so with that service alone
+// `match_type` is `null`, not `no_match`. `mex_sat_taxpayer_lists`, a
+// screening, counts only when it is the only service named. It is a comparison,
+// not the decision: read `status`.
 //
 // DatabaseValidationValidateResponseDatabaseValidationMatchType is a string
 // with known values below. The set is open: other values may appear and never

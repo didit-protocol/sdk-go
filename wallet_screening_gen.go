@@ -168,8 +168,12 @@ type WalletScreeningResult struct {
 	// Always `WALLET_SCREENING` for this endpoint.
 	ScreeningType WalletScreeningResultScreeningType `json:"screening_type"`
 
-	// Normalised 0-100 risk score. Higher means greater exposure to risky entities.
-	// Merkle Science grades an address 0-5, which maps to 0, 15, 35, 55, 75 or 95.
+	// Normalised 0-100 risk score: the screening provider's own risk grade for the
+	// screened address (a 0-5 grade maps to 0, 15, 35, 55, 75 or 95). Higher means
+	// higher risk. Exposure to sanctioned or other risky entities through the
+	// address's funds is reported separately, in `sanctions_hit`, `source_of_funds`
+	// and `destination_of_funds`, and a small indirect exposure may not raise the
+	// grade: an address can score 0 and still have `sanctions_hit` true.
 	RiskScore int64 `json:"risk_score"`
 
 	// Risk bucket derived from `risk_score`: `0-9` UNKNOWN, `10-39` LOW, `40-69`
@@ -178,7 +182,17 @@ type WalletScreeningResult struct {
 	// no adverse assessment, while a non-zero score in the 1-9 range is a real but
 	// sub-LOW signal - read the `risk_score`, not just the band. Never treat
 	// `UNKNOWN` as an affirmative low-risk or clear rating; do not display it as a
-	// pass.
+	// pass. A low band with `sanctions_hit` true is a sanctions hit, not a clear.
+	// On this result `sanctions_hit` alone does not tell a wallet that is itself
+	// sanctioned from one exposed to a sanctioned entity through its funds. This
+	// endpoint creates no transaction, so no rule runs on its result. When an
+	// address is screened on a recorded transaction, the preset rules, when
+	// installed and active, make that distinction with the transaction's
+	// `custom_values.wallet_sanctioned`: Sanctions counterparty declines the
+	// transaction when it is true, and Sanctions exposure sends it to review when
+	// `sanctions_hit` is true and `custom_values.wallet_sanctioned` is not true. A
+	// preset that is not installed, or is in `Test` or `Disabled` mode, does not
+	// change the transaction's status.
 	Severity WalletScreeningResultSeverity `json:"severity"`
 
 	// Screening outcome status.
@@ -332,7 +346,17 @@ const (
 // (the common clean-address case) means no adverse assessment, while a non-zero
 // score in the 1-9 range is a real but sub-LOW signal - read the `risk_score`,
 // not just the band. Never treat `UNKNOWN` as an affirmative low-risk or clear
-// rating; do not display it as a pass.
+// rating; do not display it as a pass. A low band with `sanctions_hit` true is
+// a sanctions hit, not a clear. On this result `sanctions_hit` alone does not
+// tell a wallet that is itself sanctioned from one exposed to a sanctioned
+// entity through its funds. This endpoint creates no transaction, so no rule
+// runs on its result. When an address is screened on a recorded transaction,
+// the preset rules, when installed and active, make that distinction with the
+// transaction's `custom_values.wallet_sanctioned`: Sanctions counterparty
+// declines the transaction when it is true, and Sanctions exposure sends it to
+// review when `sanctions_hit` is true and `custom_values.wallet_sanctioned` is
+// not true. A preset that is not installed, or is in `Test` or `Disabled` mode,
+// does not change the transaction's status.
 //
 // WalletScreeningResultSeverity is a string with known values below. The set is
 // open: other values may appear and never cause an error.
@@ -726,9 +750,12 @@ type WalletScreeningResultParam struct {
 	// Always `WALLET_SCREENING` for this endpoint. Required.
 	ScreeningType WalletScreeningResultScreeningType `json:"screening_type"`
 
-	// Normalised 0-100 risk score. Higher means greater exposure to risky entities.
-	// Merkle Science grades an address 0-5, which maps to 0, 15, 35, 55, 75 or 95.
-	// Required.
+	// Normalised 0-100 risk score: the screening provider's own risk grade for the
+	// screened address (a 0-5 grade maps to 0, 15, 35, 55, 75 or 95). Higher means
+	// higher risk. Exposure to sanctioned or other risky entities through the
+	// address's funds is reported separately, in `sanctions_hit`, `source_of_funds`
+	// and `destination_of_funds`, and a small indirect exposure may not raise the
+	// grade: an address can score 0 and still have `sanctions_hit` true. Required.
 	RiskScore int64 `json:"risk_score"`
 
 	// Risk bucket derived from `risk_score`: `0-9` UNKNOWN, `10-39` LOW, `40-69`
@@ -737,7 +764,17 @@ type WalletScreeningResultParam struct {
 	// no adverse assessment, while a non-zero score in the 1-9 range is a real but
 	// sub-LOW signal - read the `risk_score`, not just the band. Never treat
 	// `UNKNOWN` as an affirmative low-risk or clear rating; do not display it as a
-	// pass. Required.
+	// pass. A low band with `sanctions_hit` true is a sanctions hit, not a clear.
+	// On this result `sanctions_hit` alone does not tell a wallet that is itself
+	// sanctioned from one exposed to a sanctioned entity through its funds. This
+	// endpoint creates no transaction, so no rule runs on its result. When an
+	// address is screened on a recorded transaction, the preset rules, when
+	// installed and active, make that distinction with the transaction's
+	// `custom_values.wallet_sanctioned`: Sanctions counterparty declines the
+	// transaction when it is true, and Sanctions exposure sends it to review when
+	// `sanctions_hit` is true and `custom_values.wallet_sanctioned` is not true. A
+	// preset that is not installed, or is in `Test` or `Disabled` mode, does not
+	// change the transaction's status. Required.
 	Severity WalletScreeningResultSeverity `json:"severity"`
 
 	// Screening outcome status. Required.
