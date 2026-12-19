@@ -88,19 +88,26 @@ type DatabaseValidationService struct {
 //
 // **Failures.** When no selected service returned a result, `validation_errors`
 // lists every error, and the response is HTTP `400` when every one of them is
-// `provider_rejected_input` or `invalid_screened_data` and HTTP `502` when any
-// other error is among them. After a `400`, correct the input before trying
-// again. When every attempt was refused and at least one source answered but
-// rejected the values it was sent (`provider_invalid_input`,
-// `provider_validation_error`), correct the input: retrying the same values
-// cannot succeed. When a source did not answer (`empty_provider_response`,
-// `retryable: true`), try again later. Nothing is billed (a session is still
-// recorded with status `In Review` when `save_api_request=true`). When only
-// some services fail, the `200` response leaves them out of `services_used`,
-// and `database_validation.errors` carries reasons for some of them (a source
-// that returned nothing, refused to run the query, or rejected the values it
-// was sent) but is not a complete list: compare the services you requested with
-// `services_used` to find every one that returned no result.
+// `provider_rejected_input`, `invalid_screened_data` or
+// `secondary_check_requires_input` and HTTP `502` when any other error is among
+// them. After a `400`, correct the input before trying again.
+// `secondary_check_requires_input` means a source searched without confirming
+// the person and the service's secondary check needs fields the request did not
+// include, listed in the error's `missing_required_fields`: for
+// `idn_residential_identity_card`, which itself needs no address, the street
+// address (`address_element_1`) and the postal code (`address_element_5`). Send
+// them and try again; such a check is not billed. When every attempt was
+// refused and at least one source answered but rejected the values it was sent
+// (`provider_invalid_input`, `provider_validation_error`), correct the input:
+// retrying the same values cannot succeed. When a source did not answer
+// (`empty_provider_response`, `retryable: true`), try again later. Nothing is
+// billed (a session is still recorded with status `In Review` when
+// `save_api_request=true`). When only some services fail, the `200` response
+// leaves them out of `services_used`, and `database_validation.errors` carries
+// reasons for some of them (a source that returned nothing, refused to run the
+// query, or rejected the values it was sent) but is not a complete list:
+// compare the services you requested with `services_used` to find every one
+// that returned no result.
 //
 // **Sandbox.** Keys from sandbox applications skip the registry calls and
 // billing and return a static `full_match` response - the sandbox payload
@@ -238,8 +245,14 @@ type DatabaseValidationValidateParams struct {
 	// St","street_2":"Apt
 	// 4B","city":"Springfield","region":"IL","postal_code":"62701","country":"US"}`;
 	// a complete single-line string is still accepted. Required by
-	// address-verification services; when a service defines address requirements,
-	// missing parts return `400` with `address_fields_required_by`.
+	// address-verification services, except where a service says otherwise (for
+	// example `idn_residential_identity_card` needs no address up front); when a
+	// service defines address requirements, missing parts return `400` with
+	// `address_fields_required_by`. A service whose address is conditional reports
+	// it differently: Indonesia's secondary check returns the error
+	// `secondary_check_requires_input` with `missing_required_fields` (see the
+	// Failures section), and a request it refuses before any lookup returns
+	// `invalid_screened_data`, not `address_fields_required_by`.
 	Address Opt[any] `json:"address"`
 
 	// Street address including street number and type. If omitted, derived from
@@ -895,6 +908,11 @@ type DatabaseValidationValidateResponseDatabaseValidationErrors struct {
 	// `false` when the source refused the data it was sent and the input must be
 	// corrected first.
 	Retryable bool `json:"retryable"`
+
+	// Present on a `secondary_check_requires_input` entry: the fields the secondary
+	// check needs before it can run (for example `address_element_1` and
+	// `address_element_5`). Send them and try again.
+	MissingRequiredFields []string `json:"missing_required_fields"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
