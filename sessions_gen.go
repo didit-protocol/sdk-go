@@ -9997,8 +9997,17 @@ type SignatureResultValidation struct {
 	// `signature_provider_outcome_unknown` while `valid` is `null` (the signing
 	// outcome is not known yet); `signature_provider_failed` when the qualified
 	// trust service provider ended a Qualified (QES) signing without a signature:
-	// the attempt is back at review and the signer can ask for a new code.
-	Reason    string                               `json:"reason"`
+	// the attempt is back at review and the signer can ask for a new code;
+	// `signature_document_invalid` when Didit can't sign a document as it was
+	// uploaded (for example a PDF whose structure can't be read for signing, or one
+	// its author certified so no changes are allowed): an Advanced (AES) signing
+	// ends with `status` `declined`, nothing is signed or charged, and `detail`
+	// asks for a corrected PDF and a new signing request.
+	Reason string `json:"reason"`
+
+	// Present with `signature_document_invalid`: what to do next, for example `Ask
+	// the sender for a corrected PDF and a new signing request.`
+	Detail    string                               `json:"detail"`
 	CheckedAt time.Time                            `json:"checked_at"`
 	Documents []SignatureResultValidationDocuments `json:"documents"`
 
