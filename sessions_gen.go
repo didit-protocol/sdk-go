@@ -3174,7 +3174,8 @@ type SessionsCreateParamsExpectedDetails struct {
 	Address Opt[string] `json:"address"`
 
 	// The user's document number, personal number, or tax number. For example,
-	// `123456789`.
+	// `123456789`. On a 2024 Vietnamese identity card that reports twelve digits, a
+	// nine-digit value does not match.
 	IdentificationNumber Opt[string] `json:"identification_number"`
 
 	// Which kind of number `identification_number` is, for countries whose
@@ -4971,7 +4972,8 @@ type SessionDecisionExpectedDetails struct {
 	Address string `json:"address"`
 
 	// The user's document number, personal number, or tax number. For example,
-	// `123456789`.
+	// `123456789`. On a 2024 Vietnamese identity card that reports twelve digits, a
+	// nine-digit value does not match.
 	IdentificationNumber string `json:"identification_number"`
 
 	// Which kind of number `identification_number` is (Nigeria: `NIN` or `BVN`), or
@@ -5156,10 +5158,24 @@ type SessionDecisionIDVerifications struct {
 	// `QUEENSLAND_DRIVER_LICENSE_GENERIC`.
 	DocumentSubtype string `json:"document_subtype"`
 
-	// Document identification number
+	// Document identification number. A Vietnamese identity card (2021 and 2024
+	// designs) prints one twelve-digit number. It is returned here when it is read
+	// from the card's front print, or from the QR code on the back of a 2024 card,
+	// and both conditions hold: its last nine digits equal the MRZ's
+	// document-number field (not the MRZ's optional data), and, when the MRZ's
+	// verified optional data holds a whole number, it equals it. For the QR code,
+	// the MRZ's document-number field must also pass its own check digit.
+	// Otherwise, when the MRZ document number was extracted, its nine digits are
+	// returned, for example when the QR code on the front of a 2021 card is read,
+	// or when the QR code on the back of a 2024 card is read and the MRZ's
+	// document-number check digit fails. After an NFC chip read the twelve digits
+	// are kept only when they end with the chip's DG1 document number and equal the
+	// whole number DG1 holds, when it holds one.
 	DocumentNumber string `json:"document_number"`
 
-	// Personal identification number
+	// Personal identification number. On a Vietnamese identity card (2021 and 2024
+	// designs) after an NFC chip read, the twelve-digit number DG1's optional data
+	// starts with, for example `046200007664` for `046200007664<<1`.
 	PersonalNumber string `json:"personal_number"`
 
 	// URL of the portrait image
