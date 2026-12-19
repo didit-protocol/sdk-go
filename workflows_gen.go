@@ -222,7 +222,11 @@ type SimpleWorkflowFeature struct {
 	// `methods.<ISO3>.wallet.providers` may list a wallet that requires onboarding
 	// (UAE PASS) before Didit activates it for your application, on create and on
 	// update: the workflow keeps it as configured and sessions are offered it only
-	// while it is active.
+	// while it is active. For `OCR`, `document_not_fully_visible_action`
+	// (`DECLINE`, `REVIEW` or `NO_ACTION`, default `NO_ACTION`) is the verdict when
+	// the quality gate finds the document cut off by the frame on the final capture
+	// attempt, as `image_too_blurry_action` is for blur; digital documents are
+	// exempt. Earlier attempts ask the user to retake the photo.
 	Config Opt[map[string]any] `json:"config"`
 
 	// Optional internal label for this workflow node.
@@ -329,7 +333,11 @@ type WorkflowDetail struct {
 	// PDF structure analysis. A rule saved under the former paths
 	// `poa.document_metadata.overlay_manipulation.detected` and
 	// `poa.document_metadata.image_anomalies.detected` is returned under these
-	// paths and evaluates the same way.
+	// paths and evaluates the same way. Each feature node's `config` holds the keys
+	// described under `SimpleWorkflowFeature.config` and the [feature configs
+	// reference](/management-api/workflows/feature-configs), for example the OCR
+	// node's `document_not_fully_visible_action` (`DECLINE`, `REVIEW` or
+	// `NO_ACTION`, default `NO_ACTION`).
 	WorkflowGraph map[string]any `json:"workflow_graph"`
 
 	// Enabled features joined with `" + "`, for example `"OCR + LIVENESS"`.
