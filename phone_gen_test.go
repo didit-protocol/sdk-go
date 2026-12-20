@@ -849,7 +849,7 @@ func TestPhoneVerificationsCancel(t *testing.T) {
 }
 
 func TestPhoneVerificationsList(t *testing.T) {
-	client, mock := newMockClient(t, 200, "application/json", `{"count":1,"next":null,"previous":null,"results":[{"verification_id":"c9b18621-9f8f-4590-a3b4-f8ebea4baa7d","status":"verified","phone_number":"+12025550136","country":"US","attempts":[{"channel":"whatsapp","status":"delivered","network":"Mobile network A","route":"Route A","error":null,"silent_result":null,"sent_at":"2026-11-21T10:00:01Z","delivered_at":"2026-11-21T10:00:03Z","read_at":null,"expired_at":null,"charged":true,"price":{"amount":"0.0300","carrier":null,"fee":null,"final":true}}],"reference":"signup-48221","tags":{"flow":"signup"},"created_at":"2026-11-21T10:00:00Z","verified_at":"2026-11-21T10:00:12Z"}]}`)
+	client, mock := newMockClient(t, 200, "application/json", `{"count":1,"next":null,"previous":null,"results":[{"verification_id":"c9b18621-9f8f-4590-a3b4-f8ebea4baa7d","status":"verified","phone_number":"+12025550136","country":"US","attempts":[{"channel":"whatsapp","status":"delivered","network":"Mobile network A","route":null,"error":null,"silent_result":null,"sent_at":"2026-11-21T10:00:01Z","delivered_at":"2026-11-21T10:00:03Z","read_at":null,"expired_at":null,"charged":true,"price":{"amount":"0.0300","carrier":null,"fee":null,"final":true}}],"reference":"signup-48221","tags":{"flow":"signup"},"created_at":"2026-11-21T10:00:00Z","verified_at":"2026-11-21T10:00:12Z"}]}`)
 	var params didit.PhoneVerificationsListParams
 	params.Status = didit.Some(didit.PhoneVerificationsListParamsStatusVerified)
 	params.Channel = didit.Some(didit.PhoneChannelSilent)
@@ -894,7 +894,7 @@ func TestPhoneVerificationsNext(t *testing.T) {
 }
 
 func TestPhoneVerificationsRetrieve(t *testing.T) {
-	client, mock := newMockClient(t, 200, "application/json", `{"verification_id":"c9b18621-9f8f-4590-a3b4-f8ebea4baa7d","status":"verified","phone_number":"+12025550136","country":"US","attempts":[{"channel":"whatsapp","status":"delivered","network":"Mobile network A","route":"Route A","error":null,"silent_result":null,"sent_at":"2026-11-21T10:00:01Z","delivered_at":"2026-11-21T10:00:03Z","read_at":null,"expired_at":null,"charged":true,"price":{"amount":"0.0300","carrier":null,"fee":null,"final":true}}],"reference":"signup-48221","tags":{"flow":"signup"},"created_at":"2026-11-21T10:00:00Z","verified_at":"2026-11-21T10:00:12Z"}`)
+	client, mock := newMockClient(t, 200, "application/json", `{"verification_id":"c9b18621-9f8f-4590-a3b4-f8ebea4baa7d","status":"verified","phone_number":"+12025550136","country":"US","attempts":[{"channel":"whatsapp","status":"delivered","network":"Mobile network A","route":null,"error":null,"silent_result":null,"sent_at":"2026-11-21T10:00:01Z","delivered_at":"2026-11-21T10:00:03Z","read_at":null,"expired_at":null,"charged":true,"price":{"amount":"0.0300","carrier":null,"fee":null,"final":true}}],"reference":"signup-48221","tags":{"flow":"signup"},"created_at":"2026-11-21T10:00:00Z","verified_at":"2026-11-21T10:00:12Z"}`)
 	res, err := client.Phone.Verifications.Retrieve(context.Background(), "verification-id-1")
 	if err != nil {
 		t.Fatal(err)
