@@ -7379,7 +7379,20 @@ type SessionDecisionFaceMatches struct {
 	// the same session's document portrait.
 	SourceImageSessionID string `json:"source_image_session_id"`
 
-	// URL of the source image used for comparison
+	// Signed URL of the reference image the selfie was compared with: usually the
+	// document portrait, or the portrait supplied at session creation (see
+	// `source_image_session_id`). When the reference is the session's own document,
+	// a blurred portrait variant was stored for that document (`Portrait` in
+	// `document_blur_fields_by_country` at capture), and its workflow still blurs
+	// `Portrait`, this is the blurred document portrait (also when the comparison
+	// used the photo read from the NFC chip); otherwise the original reference
+	// image is returned. This applies to face matches recorded after this change;
+	// matches recorded before this change keep their stored reference image.
+	// Returns `null` when no reference image is available, on a shared-session
+	// import whose compared document was superseded before import, or when a
+	// recorded blurred portrait could not be copied during import and the recipient
+	// workflow blurs `Portrait` (non-blurring workflows still receive the copied
+	// original).
 	SourceImage string `json:"source_image"`
 
 	// URL of the target image used for comparison
@@ -14605,7 +14618,18 @@ type SessionsListResponseResultsAdditionalDetailsFaceMatch struct {
 	// Face-match similarity score, rounded to 2 decimals.
 	Score float64 `json:"score"`
 
-	// Expiring (presigned) URL of the source face image.
+	// Expiring (presigned) URL of the reference face image. When the reference is
+	// the session's own document, a blurred portrait variant was stored for that
+	// document (`Portrait` in `document_blur_fields_by_country` at capture), and
+	// its workflow still blurs `Portrait`, this is the blurred document portrait
+	// (also when the comparison used the photo read from the NFC chip); otherwise
+	// the original reference image is returned. This applies to face matches
+	// recorded after this change; matches recorded before this change keep their
+	// stored reference image. Omitted when no reference image is available, on a
+	// shared-session import whose compared document was superseded before import,
+	// or when a recorded blurred portrait could not be copied during import and the
+	// recipient workflow blurs `Portrait` (non-blurring workflows still receive the
+	// copied original).
 	SourceImage string `json:"source_image"`
 
 	// Expiring (presigned) URL of the target face image.
