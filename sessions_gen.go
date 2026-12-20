@@ -231,8 +231,14 @@ func (r *SessionsService) CancelFeatureOverride(ctx context.Context, sessionID s
 // created on an older version of the workflow (one that has since been
 // republished) is **not** reused; a new session pinned to the latest published
 // version is created instead. Sessions in `Approved`, `Declined`, `In Review`,
-// `Expired`, `Abandoned`, or `Kyc Expired` are never reused. A Business
-// Verification workflow creates a new session on every call.
+// `Expired`, `Abandoned`, or `Kyc Expired` are never reused. A session an end
+// user started on the workflow's public link is never reused either: the call
+// creates a new session. A session created before this rule shipped whose
+// origin is unknown is returned only while it is pending, was never reopened by
+// a resubmission, its window has not elapsed and it is at most 20 days old; one
+// Didit created for a transaction's remediation or for a key person of a
+// business verification is returned while it is pending, whatever its age. A
+// Business Verification workflow creates a new session on every call.
 //
 // **Side effects:** the hosted verification URL is generated and stored; if
 // `contact_details.send_notification_emails` is `true` and an email is
@@ -2822,10 +2828,16 @@ type SessionsCreateParams struct {
 	// to use the workflow's setting. A value outside the range, or one that is not
 	// a whole number, returns `400` on `session_expiration_time`. A session created
 	// by this call takes this lifetime from creation. When the call returns an
-	// existing unfinished session instead of creating one, sending this field
-	// resets that session's expiry to now plus this value, and omitting it leaves
-	// that session's expiry as it is. The response returns the resulting
-	// `expires_at`.
+	// eligible existing unfinished session (never a public-link one) instead of
+	// creating one, sending this field resets that session's expiry to now plus
+	// this value, and omitting it leaves that session's expiry as it is. A session
+	// started on the workflow's public link is never returned this way, so its
+	// expiry is never reset. A session created before this rule shipped whose
+	// origin is unknown is returned only while it is pending, was never reopened by
+	// a resubmission, its window has not elapsed and it is at most 20 days old; one
+	// Didit created for a transaction's remediation or for a key person of a
+	// business verification is returned while it is pending, whatever its age. The
+	// response returns the resulting `expires_at`.
 	SessionExpirationTime Opt[int64] `json:"session_expiration_time"`
 
 	// Language code (ISO 639-1) for the verification process interface. Controls
@@ -2888,9 +2900,13 @@ type SessionsCreateParams struct {
 	// (`signature_documents_source` `session` or `both`): up to 20 documents and 50
 	// MB in total. `field_values` fills the fields whose `prefill` is `api.<key>`,
 	// on workflow and session documents alike. Creating a session again for the
-	// same `workflow_id` and `vendor_data` returns the pending session; if that
-	// call sends `sign`, its documents, fields and values must be identical to the
-	// first ones, and anything different returns `400` with `{"sign":
+	// same `workflow_id` and `vendor_data` returns the pending session when it is
+	// eligible for reuse (API-created, legacy unknown-origin, or pending
+	// remediation or key-person; never one started on the public link; a legacy
+	// unknown-origin session only under the conditions of the Idempotency paragraph
+	// of Create session, including the 20-day limit); if that call sends `sign`,
+	// its documents, fields and values must be identical to the first ones, and
+	// anything different returns `400` with `{"sign":
 	// "signature_document_changed"}`. See [E-signature
 	// documents](/sessions-api/create-session#e-signature-documents).
 	Sign Opt[SessionsCreateParamsSign] `json:"sign"`
@@ -3284,9 +3300,13 @@ const (
 // documents and 50 MB in total. `field_values` fills the fields whose `prefill`
 // is `api.<key>`, on workflow and session documents alike. Creating a session
 // again for the same `workflow_id` and `vendor_data` returns the pending
-// session; if that call sends `sign`, its documents, fields and values must be
-// identical to the first ones, and anything different returns `400` with
-// `{"sign": "signature_document_changed"}`. See [E-signature
+// session when it is eligible for reuse (API-created, legacy unknown-origin, or
+// pending remediation or key-person; never one started on the public link; a
+// legacy unknown-origin session only under the conditions of the Idempotency
+// paragraph of Create session, including the 20-day limit); if that call sends
+// `sign`, its documents, fields and values must be identical to the first ones,
+// and anything different returns `400` with `{"sign":
+// "signature_document_changed"}`. See [E-signature
 // documents](/sessions-api/create-session#e-signature-documents).
 type SessionsCreateParamsSign struct {
 	Documents Opt[[]SessionSignDocument] `json:"documents"`
@@ -3618,9 +3638,12 @@ type SessionsCreateResponse struct {
 	ExpiresAt time.Time `json:"expires_at"`
 
 	// Current status of the session. Newly created sessions return `Not Started`.
-	// For a User Verification workflow, if a non-finished session already existed
-	// for the same `vendor_data` on the workflow's latest published version, the
-	// returned status reflects that existing session.
+	// For a User Verification workflow, if an eligible non-public-link session
+	// (API-created, legacy unknown-origin, or pending remediation or key-person;
+	// see the Idempotency paragraph of Create session for the complete conditions,
+	// including the 20-day limit for legacy unknown-origin sessions) already
+	// existed for the same `vendor_data` on the workflow's latest published
+	// version, the returned status reflects that existing session.
 	Status SessionsCreateResponseStatus `json:"status"`
 
 	// Final redirect URL the user is sent to after completing the flow. Didit
@@ -3655,8 +3678,11 @@ func (r *SessionsCreateResponse) UnmarshalJSON(data []byte) error {
 }
 
 // SessionsCreateResponseStatus: Current status of the session. Newly created
-// sessions return `Not Started`. For a User Verification workflow, if a
-// non-finished session already existed for the same `vendor_data` on the
+// sessions return `Not Started`. For a User Verification workflow, if an
+// eligible non-public-link session (API-created, legacy unknown-origin, or
+// pending remediation or key-person; see the Idempotency paragraph of Create
+// session for the complete conditions, including the 20-day limit for legacy
+// unknown-origin sessions) already existed for the same `vendor_data` on the
 // workflow's latest published version, the returned status reflects that
 // existing session.
 //
