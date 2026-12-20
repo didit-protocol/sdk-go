@@ -1237,7 +1237,9 @@ func (r *PublicPriceBookMessageFees) UnmarshalJSON(data []byte) error {
 
 // PublicPriceBookLine is a response object.
 type PublicPriceBookLine struct {
-	// The usage type the price applies to, as usage and invoices name it.
+	// The usage type the price applies to, as usage and invoices name it (for
+	// example `message_email` or `event_ip_lookup` for uncached monitoring event IP
+	// lookups).
 	Key string `json:"key"`
 
 	// The product the usage belongs to.
@@ -1247,7 +1249,8 @@ type PublicPriceBookLine struct {
 	// own-provider variants of one usage.
 	Feature string `json:"feature"`
 
-	// What one unit of the price is.
+	// What one unit of the price is (for example `verification`, `message`, or
+	// `event`).
 	Unit string `json:"unit"`
 
 	// The list price of one unit in USD, before your plan discount.
