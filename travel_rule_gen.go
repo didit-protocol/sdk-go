@@ -1145,16 +1145,16 @@ func (r TravelRuleVASPCreateRequest) MarshalJSON() ([]byte, error) {
 	return marshalParams(r)
 }
 
-// VASPDirectoryEntry: A VASP of the directory or a member of the Didit network,
-// with the routes your application has to it. A customer is a member of the
-// Didit network only while its application is live, its Travel Rule is on, its
-// profile is discoverable, has a legal name and a confirmed compliance email,
-// has an LEI that GLEIF lists as issued to an active entity and has been
-// reviewed by Didit as a virtual asset service provider, and Didit has not
-// marked the application as a test, demo, internal or not-a-VASP one. Each row
-// also carries the shared due-diligence assessment (dd_score, risk_level,
-// responsiveness, essential_checks) and your application's own decision, entity
-// screening and questionnaires, which no other customer sees.
+// VASPDirectoryEntry: A VASP directory entry or a Didit network member, with
+// the routes available to your application. Members use a live eligible
+// application with Travel Rule enabled, a discoverable profile, a legal name
+// and a confirmed compliance email. They have a public registration checked by
+// Didit, an LEI confirmed by GLEIF and reviewed by Didit, or a proved claim to
+// a registered directory entry. A registration result with reason
+// registration_verified confirms the company in a regulator's public register.
+// It cannot confirm an LEI, website or licence scope. Each row includes shared
+// checks, risk and responsiveness. Your own decision, screening and
+// questionnaires are private to your application.
 type VASPDirectoryEntry struct {
 	// The entry's id, for GET /v3/travel-rule/vasps/{vasp_id}/.
 	ID string `json:"id"`
@@ -1254,15 +1254,18 @@ type VASPDirectoryEntry struct {
 
 	// Checks of registration, licence, domain and LEI. For directory entries, this
 	// report stays empty until the weekly directory refresh first checks the entry.
-	// An entry can already have a score. Registration can come from the ESMA MiCA
-	// register, a reviewed Canadian FINTRAC MSB record for virtual currency, the
-	// public TRISA directory or an issued LEI. Each result describes the evidence
-	// at `checked_at`. Check `licence` for a current MiCA authorisation and
-	// `routes` for delivery. The domain check compares the entry's domain to its
-	// protocol endpoint or registered website. The LEI check compares the active,
-	// issued record with the legal name and country. Members can inherit the first
-	// three checks from their directory entry. The essentials component of
-	// `dd_score` uses the share of decided checks that pass.
+	// An entry can already have a score. For a Didit network member approved
+	// through a public registration, registration can pass with
+	// `registration_verified` while licence and domain are unknown and lei reports
+	// no_lei. Registration can come from the ESMA MiCA register, a reviewed
+	// Canadian FINTRAC MSB record for virtual currency, the public TRISA directory
+	// or an issued LEI. Each result describes the evidence at `checked_at`. Check
+	// `licence` for a current MiCA authorisation and `routes` for delivery. The
+	// domain check compares the entry's domain to its protocol endpoint or
+	// registered website. The LEI check compares the active, issued record with the
+	// legal name and country. Members can inherit the first three checks from their
+	// directory entry. The essentials component of `dd_score` uses the share of
+	// decided checks that pass.
 	EssentialChecks VASPDirectoryEntryEssentialChecks `json:"essential_checks"`
 
 	// Your application's decision on this VASP, or for an entity with no decision
@@ -1730,15 +1733,17 @@ const (
 // VASPDirectoryEntryEssentialChecks: Checks of registration, licence, domain
 // and LEI. For directory entries, this report stays empty until the weekly
 // directory refresh first checks the entry. An entry can already have a score.
-// Registration can come from the ESMA MiCA register, a reviewed Canadian
-// FINTRAC MSB record for virtual currency, the public TRISA directory or an
-// issued LEI. Each result describes the evidence at `checked_at`. Check
-// `licence` for a current MiCA authorisation and `routes` for delivery. The
-// domain check compares the entry's domain to its protocol endpoint or
-// registered website. The LEI check compares the active, issued record with the
-// legal name and country. Members can inherit the first three checks from their
-// directory entry. The essentials component of `dd_score` uses the share of
-// decided checks that pass.
+// For a Didit network member approved through a public registration,
+// registration can pass with `registration_verified` while licence and domain
+// are unknown and lei reports no_lei. Registration can come from the ESMA MiCA
+// register, a reviewed Canadian FINTRAC MSB record for virtual currency, the
+// public TRISA directory or an issued LEI. Each result describes the evidence
+// at `checked_at`. Check `licence` for a current MiCA authorisation and
+// `routes` for delivery. The domain check compares the entry's domain to its
+// protocol endpoint or registered website. The LEI check compares the active,
+// issued record with the legal name and country. Members can inherit the first
+// three checks from their directory entry. The essentials component of
+// `dd_score` uses the share of decided checks that pass.
 type VASPDirectoryEntryEssentialChecks struct {
 	Level     VASPDirectoryEntryEssentialChecksLevel    `json:"level"`
 	CheckedAt time.Time                                 `json:"checked_at"`
@@ -1777,20 +1782,21 @@ type VASPDirectoryEntryEssentialChecksChecks struct {
 	// Machine-readable reason for this check. For registration,
 	// `esma_mica_register` (`pass`) identifies a MiCA record, `trisa_directory`
 	// (`pass`) identifies a TRISA listing and `gleif_issued` (`pass`) identifies an
-	// issued LEI. A different LEI status gives `gleif_not_issued` (`unknown`). For
-	// Canadian entries, `fintrac_msb_register` (`pass`) means the latest reviewed
-	// FINTRAC register matched a current virtual currency registration for the
-	// company on the check date. If the recorded date has passed,
-	// `fintrac_registration_recheck` (`unknown`) calls for a renewal check. A
-	// mismatch or incomplete record gives `fintrac_unconfirmed` (`unknown`). With
-	// no matching evidence, `no_register` (`fail`) applies. A manual directory
-	// entry alone provides no registration evidence. See [registration
-	// reasons](/transaction-monitoring/travel-rule#essential-checks). LEI reasons
-	// include no_lei, no_gleif_record, gleif_lei_unknown, gleif_other_lei,
-	// gleif_entity_inactive, gleif_lei_not_issued, gleif_name_mismatch,
-	// gleif_country_mismatch and gleif_consistent. Licence reasons include
-	// no_licence_record and no_authorisation_date. A missing domain gives
-	// no_domain.
+	// issued LEI. `registration_verified` (`pass`) identifies a Didit network
+	// member approved through a public registration. A different LEI status gives
+	// `gleif_not_issued` (`unknown`). For Canadian entries, `fintrac_msb_register`
+	// (`pass`) means the latest reviewed FINTRAC register matched a current virtual
+	// currency registration for the company on the check date. If the recorded date
+	// has passed, `fintrac_registration_recheck` (`unknown`) calls for a renewal
+	// check. A mismatch or incomplete record gives `fintrac_unconfirmed`
+	// (`unknown`). With no matching evidence, `no_register` (`fail`) applies. A
+	// manual directory entry alone provides no registration evidence. See
+	// [registration reasons](/transaction-monitoring/travel-rule#essential-checks).
+	// LEI reasons include no_lei, no_gleif_record, gleif_lei_unknown,
+	// gleif_other_lei, gleif_entity_inactive, gleif_lei_not_issued,
+	// gleif_name_mismatch, gleif_country_mismatch and gleif_consistent. Licence
+	// reasons include no_licence_record and no_authorisation_date. A missing domain
+	// gives no_domain.
 	Reason string `json:"reason"`
 
 	// One-line English explanation.
@@ -2596,10 +2602,10 @@ type TravelRuleSettingsDetail struct {
 	// Your VASP's legal name. Required (non-blank) to set is_enabled to true.
 	LegalName string `json:"legal_name"`
 
-	// Your Legal Entity Identifier (ISO 17442): 20 letters and digits whose last
-	// two are check digits (ISO 7064 MOD 97-10). It is stored in upper case.
-	// Surfaced in the VASP directory. Didit checks it with GLEIF;
-	// didit_network.lei_check shows the answer.
+	// Your optional Legal Entity Identifier (ISO 17442), stored in upper case. It
+	// has 20 letters and digits, including two check digits. See
+	// didit_network.lei_check for the GLEIF response. Approval through a public
+	// registration does not confirm an LEI for directory search.
 	Lei string `json:"lei"`
 
 	// Compliance contact email for your VASP profile. The Didit network lists your
@@ -2608,12 +2614,12 @@ type TravelRuleSettingsDetail struct {
 	// new confirmation.
 	ComplianceEmail string `json:"compliance_email"`
 
-	// Whether your VASP profile can be listed in the Didit network: found in GET
-	// /v3/travel-rule/vasps/ by other Didit customers and reached on the INTERNAL
-	// rail. Listing also needs a live application, Travel Rule on, a legal name, a
-	// confirmed compliance email, an LEI that GLEIF lists as issued to an active
-	// entity and a review by Didit that you are a virtual asset service provider;
-	// didit_network says which are missing. Default true.
+	// Allow your VASP profile to appear in the Didit network. Defaults to true.
+	// Listing requires a live eligible application, Travel Rule enabled, a legal
+	// name and a confirmed compliance email. Didit can check a public registration
+	// or review an LEI confirmed by GLEIF. An invited VASP can also prove a claim
+	// to a registered directory entry. See didit_network.missing for the remaining
+	// steps.
 	IsDiscoverable bool `json:"is_discoverable"`
 
 	// When true, an inbound TRP inquiry whose beneficiary wallet is a verified
@@ -2685,17 +2691,20 @@ type TravelRuleSettingsDetail struct {
 	// Not a live health or delivery check.
 	Networks TravelRuleSettingsDetailNetworks `json:"networks"`
 
-	// Whether the Didit network lists your VASP profile, so other Didit customers
-	// find it in the directory and reach it on the INTERNAL rail, and each
-	// condition it still misses. Listing needs: a live (not sandbox) application
-	// with Travel Rule on, Discoverable on, a legal name, a compliance email
-	// confirmed through the emailed link, an LEI that GLEIF lists as issued to an
-	// active entity, and a review by Didit that the company is a virtual asset
-	// service provider (the review is for that LEI: changing the LEI or the legal
-	// name needs a new review).
+	// Whether other Didit customers can find this VASP in the directory. Listing
+	// requires a live eligible application with Travel Rule enabled, a discoverable
+	// profile, the registered legal name and a confirmed compliance email. A
+	// registration verified by Didit in a public register, a GLEIF-confirmed LEI
+	// reviewed by Didit or a proved claim to a registered directory entry satisfies
+	// the evidence requirement. A change to the registered name, country or licence
+	// invalidates the earlier registration check. Changing the LEI or legal name
+	// requires a fresh LEI review.
 	DiditNetwork TravelRuleSettingsDetailDiditNetwork `json:"didit_network"`
 
-	// VASP licence or registration reference. Empty when not supplied.
+	// The licence or registration reference for your VASP. Empty when omitted from
+	// the profile. To request a public register check, enter the issuing authority
+	// and reference alongside legal_name and vasp_jurisdiction. Saving the value
+	// alone does not approve the listing.
 	Licence string `json:"licence"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
@@ -3471,29 +3480,23 @@ const (
 	TravelRuleNetworkStateLoadErrorCodeNetworkStateUnavailable TravelRuleNetworkStateLoadErrorCode = "network_state_unavailable"
 )
 
-// TravelRuleSettingsDetailDiditNetwork: Whether the Didit network lists your
-// VASP profile, so other Didit customers find it in the directory and reach it
-// on the INTERNAL rail, and each condition it still misses. Listing needs: a
-// live (not sandbox) application with Travel Rule on, Discoverable on, a legal
-// name, a compliance email confirmed through the emailed link, an LEI that
-// GLEIF lists as issued to an active entity, and a review by Didit that the
-// company is a virtual asset service provider (the review is for that LEI:
-// changing the LEI or the legal name needs a new review).
+// TravelRuleSettingsDetailDiditNetwork: Whether other Didit customers can find
+// this VASP in the directory. Listing requires a live eligible application with
+// Travel Rule enabled, a discoverable profile, the registered legal name and a
+// confirmed compliance email. A registration verified by Didit in a public
+// register, a GLEIF-confirmed LEI reviewed by Didit or a proved claim to a
+// registered directory entry satisfies the evidence requirement. A change to
+// the registered name, country or licence invalidates the earlier registration
+// check. Changing the LEI or legal name requires a fresh LEI review.
 type TravelRuleSettingsDetailDiditNetwork struct {
 	Listed bool `json:"listed"`
 
-	// Empty when listed, in this order when present. lei_missing: set lei with PUT
-	// /v3/travel-rule/settings/. lei_unverified: GLEIF does not list the LEI as
-	// issued to an active entity; see lei_check.reason.
-	// compliance_email_unconfirmed: send the confirmation with POST
-	// /v3/travel-rule/settings/compliance-email/confirmation/ and open the emailed
-	// link. excluded_by_staff: Didit marked the application as a test, demo,
-	// internal or not-a-VASP one. review_pending: Didit has not yet reviewed that
-	// the company is a virtual asset service provider for this LEI. A legal name or
-	// country that differs from GLEIF does not block the listing by itself: the
-	// reviewer sees it and counterparties read it in the lei check of
-	// essential_checks. Invited VASPs that joined free and proved their claim of a
-	// registered directory entry are listed through that claim.
+	// Remaining steps in the order shown. With lei_missing or lei_unverified,
+	// provide an LEI issued to an active company or submit your legal_name,
+	// vasp_jurisdiction and licence for a public register check. For
+	// compliance_email_unconfirmed, request and open the confirmation link. With
+	// only review_pending left, wait for Didit to review the business. An excluded
+	// profile cannot be listed. An empty array is expected when listed is true.
 	Missing []TravelRuleSettingsDetailDiditNetworkMissing `json:"missing"`
 
 	// Whether the current compliance_email was confirmed through the emailed link.
@@ -3794,12 +3797,11 @@ type TravelRuleSettingsUpdate struct {
 	IsEnabled Opt[bool]   `json:"is_enabled"`
 	LegalName Opt[string] `json:"legal_name"`
 
-	// Your Legal Entity Identifier (ISO 17442): 20 letters and digits whose last
-	// two are check digits (ISO 7064 MOD 97-10). It is stored in upper case.
-	// Anything else answers 400 with 'Enter a valid LEI: 20 letters and digits
-	// whose last two are its check digits (ISO 17442).' Send an empty string to
-	// clear it. When the LEI, the legal name or the country changes, Didit checks
-	// the LEI with GLEIF; didit_network.lei_check shows the answer.
+	// Your optional Legal Entity Identifier (ISO 17442), stored in upper case. Use
+	// 20 letters and digits including two check digits. An invalid LEI returns HTTP
+	// 400. Send an empty string to clear it. When the LEI, legal name or country
+	// changes, Didit checks the LEI with GLEIF. Read didit_network.lei_check for
+	// the result.
 	Lei          Opt[string] `json:"lei"`
 	Jurisdiction Opt[string] `json:"jurisdiction"`
 
@@ -3821,12 +3823,12 @@ type TravelRuleSettingsUpdate struct {
 	// new confirmation.
 	ComplianceEmail Opt[string] `json:"compliance_email"`
 
-	// Whether your VASP profile can be listed in the Didit network: found in GET
-	// /v3/travel-rule/vasps/ by other Didit customers and reached on the INTERNAL
-	// rail. Listing also needs a live application, Travel Rule on, a legal name, a
-	// confirmed compliance email, an LEI that GLEIF lists as issued to an active
-	// entity and a review by Didit that you are a virtual asset service provider;
-	// didit_network says which are missing. Default true.
+	// Allow your VASP profile to appear in the Didit network. Defaults to true.
+	// Listing requires a live eligible application, Travel Rule enabled, a legal
+	// name and a confirmed compliance email. Didit can check a public registration
+	// or review an LEI confirmed by GLEIF. An invited VASP can also prove a claim
+	// to a registered directory entry. See didit_network.missing for the remaining
+	// steps.
 	IsDiscoverable Opt[bool] `json:"is_discoverable"`
 
 	// Decimal string, zero or greater, in your application's default currency.
@@ -3878,7 +3880,10 @@ type TravelRuleSettingsUpdate struct {
 	// own memberships or provision unavailable networks.
 	DisabledNetworks Opt[[]TravelRuleSettingsUpdateDisabledNetworks] `json:"disabled_networks"`
 
-	// VASP licence or registration reference. Empty when not supplied.
+	// The licence or registration reference for your VASP. Empty when omitted from
+	// the profile. To request a public register check, enter the issuing authority
+	// and reference alongside legal_name and vasp_jurisdiction. Saving the value
+	// alone does not approve the listing.
 	Licence Opt[string] `json:"licence"`
 }
 
