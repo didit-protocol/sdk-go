@@ -49,9 +49,10 @@ func (r *PricingService) BankVerification(ctx context.Context, opts ...option.Re
 // BankVerificationCountryCoverage: List the banks of one country (public,
 // unauthenticated).
 //
-// Lists the banks Didit covers in one country: id, name, segments, access
-// modes, history days, pending transactions and whether the bank is
-// operational. Public: no auth header. One cached document per country.
+// List the banks in a country, their capabilities and their logo URLs. When
+// `search_in_provider` is `true`, the person chooses a bank during connection.
+// Use the list for discovery and let the person search during that step. No
+// authentication is required. Use the `ETag` to revalidate the cached list.
 //
 //	GET /v3/organization/bank-verification-coverage/{country}/
 func (r *PricingService) BankVerificationCountryCoverage(ctx context.Context, country string, params PricingBankVerificationCountryCoverageParams, opts ...option.RequestOption) (*BankVerificationCountryCoverage, error) {
@@ -65,12 +66,12 @@ func (r *PricingService) BankVerificationCountryCoverage(ctx context.Context, co
 // BankVerificationCoverage: List the countries with bank coverage (public,
 // unauthenticated).
 //
-// Lists the countries where Didit covers banks, how many, and what is open
-// today for each product. Public: no auth header. Cached publicly and
-// revalidated with an `ETag`. What is open is read on every request from the
-// switches the API uses, so a product that is not open today reads `false` even
-// when its banks are listed. It carries no prices (see the bank verification
-// pricing feed) and never names a supplier.
+// List bank directories and check which methods are live. Use
+// `open.account_check.countries` for account checks, including countries
+// without a bank directory. When a country has `search_in_provider` set to
+// `true`, the person searches for their bank during connection. No
+// authentication is required. Use the `ETag` to revalidate cached results. See
+// the Bank Verification pricing feed for prices.
 //
 //	GET /v3/organization/bank-verification-coverage/
 func (r *PricingService) BankVerificationCoverage(ctx context.Context, params PricingBankVerificationCoverageParams, opts ...option.RequestOption) (*BankVerificationCoverage, error) {
@@ -511,6 +512,10 @@ type BankVerificationCountryCoverage struct {
 	// Alphabetical, a fixed order that says nothing about size.
 	Banks []BankVerificationCoverageBank `json:"banks"`
 
+	// When true, the person searches for their bank during connection. Omitted for
+	// countries where you can show the bank picker directly.
+	SearchInProvider bool `json:"search_in_provider"`
+
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
 	JSON ResponseJSON `json:"-"`
@@ -550,15 +555,12 @@ type BankVerificationCoverageBank struct {
 	Country  string                                 `json:"country"`
 	Segments []BankVerificationCoverageBankSegments `json:"segments"`
 
-	// Access modes a link can use at this bank today, as far as the bank and its
-	// readiness go: `one_time`, plus `ongoing` only once Didit has marked the
-	// bank's route ready for ongoing access. The same value the authenticated
-	// institutions endpoint publishes.
+	// Supported access modes for this bank. Check the country’s `open` flags for
+	// availability in workflows and the Bank Data API.
 	Access []BankVerificationCoverageBankAccess `json:"access"`
 
-	// Days of transaction history a read can obtain. The same number the
-	// authenticated institutions endpoint publishes, so a cap applied there applies
-	// here.
+	// Maximum history window in days, or null when the limit is unknown.
+	// Transaction availability varies by bank.
 	HistoryDaysMax      int64 `json:"history_days_max"`
 	PendingTransactions bool  `json:"pending_transactions"`
 
@@ -571,7 +573,7 @@ type BankVerificationCoverageBank struct {
 	// Present only when the balance types were observed.
 	BalanceTypes []string `json:"balance_types"`
 
-	// Present only for a logo Didit hosts.
+	// URL of the logo hosted by Didit, or null when no verified copy is available.
 	LogoURL string `json:"logo_url"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
@@ -638,7 +640,8 @@ type BankVerificationCoverage struct {
 	UpdatedAt time.Time                            `json:"updated_at"`
 	Open      BankVerificationCoverageAvailability `json:"open"`
 
-	// What a read of any covered bank returns.
+	// Data a bank connection can return, subject to each bank’s capabilities and
+	// the access requested.
 	DataRead     []BankVerificationCoverageDataRead `json:"data_read"`
 	BalancesNote string                             `json:"balances_note"`
 
@@ -660,6 +663,10 @@ type BankVerificationCoverageAvailability struct {
 	BankVerificationInWorkflows BankVerificationWorkflowsAvailability `json:"bank_verification_in_workflows"`
 	BankDataAPIOneTime          BankVerificationOneTimeAvailability   `json:"bank_data_api_one_time"`
 	BankDataAPIOngoing          BankVerificationOngoingAvailability   `json:"bank_data_api_ongoing"`
+
+	// Account checks verify ownership using account details. You can offer them in
+	// the listed countries even when there is no bank directory.
+	AccountCheck BankVerificationCoverageAvailabilityAccountCheck `json:"account_check"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
@@ -719,6 +726,26 @@ func (r *BankVerificationOngoingAvailability) UnmarshalJSON(data []byte) error {
 	return unmarshalResponse(data, r, &r.JSON)
 }
 
+// BankVerificationCoverageAvailabilityAccountCheck: Account checks verify
+// ownership using account details. You can offer them in the listed countries
+// even when there is no bank directory.
+type BankVerificationCoverageAvailabilityAccountCheck struct {
+	// True when at least one country supports account checks.
+	Live bool `json:"live"`
+
+	// ISO 3166-1 alpha-3 country codes in alphabetical order.
+	Countries []string `json:"countries"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes BankVerificationCoverageAvailabilityAccountCheck leniently.
+func (r *BankVerificationCoverageAvailabilityAccountCheck) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
 // BankVerificationCoverageDataRead is a string with known values below. The set
 // is open: other values may appear and never cause an error.
 type BankVerificationCoverageDataRead string
@@ -740,6 +767,10 @@ type BankVerificationCoverageCountries struct {
 	// Path of the banks of this country, under
 	// `/v3/organization/bank-verification-coverage/`.
 	BanksURL string `json:"banks_url"`
+
+	// When true, the person searches for their bank during connection. Omitted for
+	// countries where you can show the bank picker directly.
+	SearchInProvider bool `json:"search_in_provider"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
