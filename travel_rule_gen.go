@@ -1751,13 +1751,27 @@ const (
 // three checks from their directory entry. The essentials component of
 // `dd_score` uses the share of decided checks that pass.
 type VASPDirectoryEntryEssentialChecks struct {
-	Level     VASPDirectoryEntryEssentialChecksLevel    `json:"level"`
-	CheckedAt time.Time                                 `json:"checked_at"`
-	Checks    []VASPDirectoryEntryEssentialChecksChecks `json:"checks"`
-	Passed    int64                                     `json:"passed"`
-	Failed    int64                                     `json:"failed"`
-	Unknown   int64                                     `json:"unknown"`
-	Total     int64                                     `json:"total"`
+	Level     VASPDirectoryEntryEssentialChecksLevel `json:"level"`
+	CheckedAt time.Time                              `json:"checked_at"`
+
+	// For external directory entries, the `registration` check can also use the
+	// Japan FSA register.
+	//
+	//   - `japan_fsa_register` (`pass`) means the company appears on the list.
+	//     `detail` gives the date of that edition.
+	//   - `japan_fsa_recheck` (`unknown`) means the edition is more than 120 days
+	//     old. Check the latest list for the current registration status.
+	//   - `japan_fsa_unconfirmed` (`unknown`) means Didit cannot match the company
+	//     to a record on file.
+	//
+	// The result can change between weekly refreshes. `checked_at` still records
+	// the last full check. Members cannot inherit this registration. The `licence`
+	// check stays `unknown`. See `routes` for delivery options.
+	Checks  []VASPDirectoryEntryEssentialChecksChecks `json:"checks"`
+	Passed  int64                                     `json:"passed"`
+	Failed  int64                                     `json:"failed"`
+	Unknown int64                                     `json:"unknown"`
+	Total   int64                                     `json:"total"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
