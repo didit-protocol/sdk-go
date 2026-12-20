@@ -677,7 +677,13 @@ type DigitalIDWalletAPIWalletVerificationResult struct {
 	// `emirates_id_number` (absent for visitors), `nationality`, `gender`,
 	// `document_type`, `document_issue_date`, `document_expiry_date` and
 	// `user_type` (`SOP2` or `SOP3`), alongside the normalized `full_name` and
-	// `date_of_birth`, and never the UAE PASS UUID.
+	// `date_of_birth`, and never the UAE PASS UUID. A BankID Norway sign-in returns
+	// the person's national identity number twice, as `national_identity_number`
+	// and as the broker's own `socialno` claim, alongside `uniqueuserid` and the
+	// normalized `full_name` and `date_of_birth`. Both number keys are optional:
+	// they are absent when the person declines to share the number on the BankID
+	// consent screen, and the sign-in still completes on the name and date of
+	// birth.
 	Attributes       map[string]any `json:"attributes"`
 	LevelOfAssurance string         `json:"level_of_assurance"`
 	VerifiedAt       time.Time      `json:"verified_at"`
