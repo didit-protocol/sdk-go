@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.74.0](https://github.com/didit-protocol/sdk-go/compare/v1.73.0...v1.74.0) (2026-12-20)
+
+
+### Features
+
+* **spec:** sync API spec 2026-12-20 ([3bfe2c1](https://github.com/didit-protocol/sdk-go/commit/3bfe2c1c9adf95d6a8734ab1f45d850991c0bea2))
+
+
+### API changes that can break typed code
+
+* **spec:** `GET /v3/organization/bank-verification-coverage/{country}/` response `banks[].logo_url`: can now be null ([3bfe2c1](https://github.com/didit-protocol/sdk-go/commit/3bfe2c1c9adf95d6a8734ab1f45d850991c0bea2))
+
 ## [1.73.0](https://github.com/didit-protocol/sdk-go/compare/v1.72.0...v1.73.0) (2026-12-20)
 
 
