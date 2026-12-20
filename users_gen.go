@@ -469,7 +469,11 @@ type UsersCreateParams struct {
 	// Initial lifecycle status. Defaults to `ACTIVE`.
 	Status Opt[UsersCreateParamsStatus] `json:"status"`
 
-	// Arbitrary JSON object you attach to the user. Defaults to `{}`.
+	// Arbitrary JSON object you attach to the user. Defaults to `{}`. If
+	// `metadata.contact` is an object and its `email` is non-empty, it must be a
+	// valid email address, otherwise the request fails with a `400` keyed by
+	// `metadata`. An absent, `null` or empty email, a `contact` that is not an
+	// object and every other key are not checked.
 	Metadata Opt[map[string]any] `json:"metadata"`
 
 	// Pre-trusted email addresses for this user, e.g. `["john@example.com"]`.
@@ -1712,7 +1716,13 @@ type UsersUpdateParams struct {
 	Status Opt[UsersUpdateParamsStatus] `json:"status"`
 
 	// Arbitrary JSON object you attach to the user. **Fully replaces** the existing
-	// metadata on update - merge client-side if you only want to add keys.
+	// metadata on update - merge client-side if you only want to add keys. If
+	// `metadata.contact` is an object and its `email` is non-empty, it must be a
+	// valid email address, otherwise the request fails with a `400` keyed by
+	// `metadata`. An absent, `null` or empty email, a `contact` that is not an
+	// object and every other key are not checked. An invalid email already stored
+	// on the user can be sent back unchanged, so the user stays editable; changing
+	// it to another invalid value is rejected.
 	Metadata Opt[map[string]any] `json:"metadata"`
 
 	// Verified email addresses for this user, e.g. `["john@example.com"]`. Fully
