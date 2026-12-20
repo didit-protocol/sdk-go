@@ -937,8 +937,12 @@ func (r *TravelRuleWorkspaceService) ConfirmDomain(ctx context.Context, params T
 
 // EnableBilling: Enable outbound billing.
 //
-// Turns outbound Travel Rule billing on for the workspace. Receiving stays
-// free. This cannot be turned back off through the API: contact Didit support.
+// Enable billing on a free workspace. The public exchange price stays zero. If
+// your organization has its own outbound rate, it applies to each exchange that
+// starts. Outbound records below the threshold or with Travel Rule off count
+// toward Transaction Monitoring and can incur charges beyond the allowance.
+// Receiving stays free. Wallet and counterparty screening can have separate
+// charges. Only Didit support can turn billing off again.
 //
 //	POST /v3/travel-rule/workspace/billing/
 func (r *TravelRuleWorkspaceService) EnableBilling(ctx context.Context, params TravelRuleWorkspaceBillingRequest, opts ...option.RequestOption) (*TravelRuleWorkspace, error) {
@@ -951,8 +955,10 @@ func (r *TravelRuleWorkspaceService) EnableBilling(ctx context.Context, params T
 
 // Get: Get the free Travel Rule workspace.
 //
-// Reads the free workspace of an application that joined free: directory claim,
-// domain proof, billing and Didit network listing.
+// Returns the claim, domain proof, billing status, directory listing and
+// outbound price for an application that joined free. The quote can show the
+// organization's own rate even when billing is disabled. Check
+// `billing_enabled` separately.
 //
 //	GET /v3/travel-rule/workspace/
 func (r *TravelRuleWorkspaceService) Get(ctx context.Context, opts ...option.RequestOption) (*TravelRuleWorkspace, error) {
@@ -5706,8 +5712,10 @@ type TravelRuleWorkspace struct {
 	Prefill map[string]any            `json:"prefill"`
 	Domain  TravelRuleWorkspaceDomain `json:"domain"`
 
-	// Receiving Travel Rule data is free. Sending is billed only after billing is
-	// enabled.
+	// When true, an organization's own outbound rate can apply to an exchange and
+	// passive or below-threshold outbound records count toward Transaction
+	// Monitoring. While false, the workspace pays neither base fee. Separate
+	// screening charges can apply.
 	BillingEnabled   bool      `json:"billing_enabled"`
 	BillingEnabledAt time.Time `json:"billing_enabled_at"`
 
@@ -5829,14 +5837,16 @@ func (r *TravelRuleWorkspaceTxtRecord) UnmarshalJSON(data []byte) error {
 	return unmarshalResponse(data, r, &r.JSON)
 }
 
-// TravelRuleWorkspaceOutboundPrice: Own-account outbound quote, or null when a
-// flat Travel Rule quote is unavailable. Does not enable billing.
+// TravelRuleWorkspaceOutboundPrice: Organization quote for one outbound
+// exchange, or null if unavailable. Read the billing status separately.
+// Requesting a quote leaves billing unchanged.
 type TravelRuleWorkspaceOutboundPrice struct {
-	// List unit price as a decimal string.
+	// Public outbound price as a decimal string, currently `0.00`.
 	ListPrice string `json:"list_price"`
 
-	// Account unit price as a decimal string; null when the account contract does
-	// not price this usage.
+	// Your organization's outbound price as a decimal string. This can be an agreed
+	// rate or zero at the public price. The price can be null if unavailable.
+	// Billing must be enabled for a workspace to pay the rate.
 	EffectivePrice string `json:"effective_price"`
 
 	// Quote currency for this account.
