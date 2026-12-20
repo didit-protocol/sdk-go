@@ -67,6 +67,20 @@ func (r *TransactionsService) BatchDelete(ctx context.Context, params Transactio
 // no rail reaches the counterparty, arrives as a `travel_rule.status.updated`
 // webhook. Your rules run again when the rail or the status changes.
 //
+// At the public price, Travel Rule exchanges are free. An organization's own
+// outbound rate applies once per exchange started while billing is enabled.
+// Outbound transfers below the threshold or with Travel Rule off use the
+// Transaction Monitoring allowance and can incur charges beyond it. A free
+// workspace pays neither base fee until billing is enabled. Inbound transfers
+// have no base price.
+//
+// For prepaid outbound requests with Travel Rule and billing enabled, the
+// credit check covers the higher of the exchange and monitoring prices plus
+// wallet screening required at submission. A later lookup for attribution can
+// be skipped for insufficient credit without rejecting the transaction. [Wallet
+// and counterparty screening](/transaction-monitoring/travel-rule#pricing) can
+// incur separate charges.
+//
 //	POST /v3/transactions/
 func (r *TransactionsService) Create(ctx context.Context, params TransactionsCreateParams, opts ...option.RequestOption) (*TransactionDetail, error) {
 	res := new(TransactionDetail)
@@ -1486,9 +1500,10 @@ type TransactionDetail struct {
 	// exchange.
 	ActionRequired TransactionDetailActionRequired `json:"action_required"`
 
-	// Cost of this transaction: `total_price` and `items`, one per charge, each
-	// with `usage_type`, `price`, `details` and `created_at`. A re-screen of the
-	// same transaction is a new item.
+	// Usage for this transaction, with `total_price` and one item per usage event.
+	// Each item contains `usage_type`, `price`, `details` and `created_at`. A free
+	// exchange can have a zero-priced `travel_rule` item. Each new screening adds a
+	// separate item. The value is `null` if there are no usage items.
 	CostBreakdown map[string]any `json:"cost_breakdown"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
