@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.73.0](https://github.com/didit-protocol/sdk-go/compare/v1.72.0...v1.73.0) (2026-12-20)
+
+
+### Features
+
+* **spec:** sync API spec 2026-12-20 ([6cfceec](https://github.com/didit-protocol/sdk-go/commit/6cfceecd0ad92852f30a863ba90a5adf44efc20b))
+
+
+### API changes that can break typed code
+
+* **spec:** `GET /v3/session/{sessionId}/decision/` response `face_matches[].source_image`: can now be null ([6cfceec](https://github.com/didit-protocol/sdk-go/commit/6cfceecd0ad92852f30a863ba90a5adf44efc20b))
+* **spec:** `POST /v3/session/import-shared/` response `face_matches[].source_image`: can now be null ([6cfceec](https://github.com/didit-protocol/sdk-go/commit/6cfceecd0ad92852f30a863ba90a5adf44efc20b))
+
 ## [1.72.0](https://github.com/didit-protocol/sdk-go/compare/v1.71.0...v1.72.0) (2026-12-20)
 
 
