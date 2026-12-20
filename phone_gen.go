@@ -1741,6 +1741,11 @@ func (r *PhoneVerificationsService) Next(ctx context.Context, verificationID str
 //
 // Retrieve one verification and its delivery attempts in order. Each attempt
 // includes the channel, status, network, route, delivery timestamps and price.
+// An attempt's `route` is the route of the first message confirmed delivered,
+// or of the latest message sent until a delivery is confirmed: `Route A` or
+// `Route B` when that message went out on one of the country's first two SMS
+// routes, and `null` when it did not (WhatsApp, Telegram, voice or another SMS)
+// or no route is known.
 //
 //	GET /v3/phone/verifications/{verification_id}/
 func (r *PhoneVerificationsService) Retrieve(ctx context.Context, verificationID string, opts ...option.RequestOption) (*PhoneVerificationDetail, error) {
@@ -6715,7 +6720,18 @@ type PhoneVerificationAttempt struct {
 	// The mobile network it went through.
 	Network string `json:"network"`
 
-	// The route Didit picked.
+	// The SMS route that carried this attempt's code: `Route A` or `Route B`, the
+	// first or second SMS route Didit lists for the country. It is the route you
+	// can fix for a country with `route` on `PATCH /v3/phone/countries/` while your
+	// `verification.routing` setting (`PATCH /v3/phone/settings/`) is `fixed`; a
+	// code goes out on the other route when the fixed one cannot take it. When more
+	// than one message carried the code, the route of the first message confirmed
+	// delivered is returned, on whichever route or channel it went; until a
+	// delivery is confirmed, the route of the latest message sent. `null` when
+	// neither route carried the attempt: WhatsApp, Telegram and voice attempts, an
+	// SMS sent outside these two routes (including the SMS that takes over when
+	// they do not deliver, unless one of them then confirms delivery), and attempts
+	// recorded before routes were reported. `null` never stands for `Route A`.
 	Route string `json:"route"`
 
 	// The reason for a failed attempt, when available. Possible reasons include
