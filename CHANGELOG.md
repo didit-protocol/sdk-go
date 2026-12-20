@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.71.0](https://github.com/didit-protocol/sdk-go/compare/v1.70.0...v1.71.0) (2026-12-20)
+
+
+### Features
+
+* **spec:** sync API spec 2026-12-20 ([32c6d66](https://github.com/didit-protocol/sdk-go/commit/32c6d66e08b6ac5954718527a3a921bf448f58e4))
+* **spec:** sync API spec 2026-12-20 ([af6b665](https://github.com/didit-protocol/sdk-go/commit/af6b665d0dcb843c63958c76a7a70aac76405b03))
+
+
+### API changes that can break typed code
+
+* **spec:** `GET /v3/session/{sessionId}/decision/` response `liveness_checks[].video_url`: can now be null ([32c6d66](https://github.com/didit-protocol/sdk-go/commit/32c6d66e08b6ac5954718527a3a921bf448f58e4))
+* **spec:** `POST /v3/session/import-shared/` response `liveness_checks[].video_url`: can now be null ([32c6d66](https://github.com/didit-protocol/sdk-go/commit/32c6d66e08b6ac5954718527a3a921bf448f58e4))
+
 ## [1.70.0](https://github.com/didit-protocol/sdk-go/compare/v1.69.0...v1.70.0) (2026-12-19)
 
 
