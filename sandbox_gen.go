@@ -14,6 +14,31 @@ type SandboxService struct {
 	client *Client
 }
 
+// DownloadFraudAttempt: Download a synthetic fraud-attempt file.
+//
+// Download one synthetic fraud-attempt file listed in the sandbox catalog's
+// `fraud_attempt_samples`: `printed-copy.jpg` (JPEG), `screen-replay.jpg`
+// (JPEG) or `screen-replay.mp4` (MP4). Each file shows the sample Spain
+// identity card printed on paper or displayed on another screen, and carries no
+// real personal data. Authenticate the way you read `GET
+// /v1/sandbox/scenarios/`: your application's API key or access token, or a
+// sandbox session's `Session-Token`. A scoped API key needs the Sessions Read
+// permission (Sessions Write includes read). The file is returned as an
+// attachment. It does not decide a session's outcome by itself: create the
+// session with one of the file's `scenarios`, then capture the file at the
+// document step. Upload the JPEG files as the front of the document or show
+// them on a second screen; play the MP4 on a second screen and capture it with
+// the camera, because the document upload accepts photos only. See [Sandbox &
+// Test Data](/integration/sandbox-testing#fraud-attempt-samples).
+//
+// The response is a file (image/jpeg). Read it from the returned response's
+// body and close it.
+//
+//	GET /v1/sandbox/fraud-attempts/{file_name}/
+func (r *SandboxService) DownloadFraudAttempt(ctx context.Context, fileName string, opts ...option.RequestOption) (*http.Response, error) {
+	return r.client.do(ctx, &apiRequest{method: http.MethodGet, path: "/v1/sandbox/fraud-attempts/{file_name}/", pathParams: []string{"file_name", fileName}, binary: true, accept: "image/jpeg, video/mp4"}, nil, opts)
+}
+
 // ListScenarios: List sandbox scenarios and Test VASP metadata.
 //
 // Read the sandbox catalog Didit serves for testing. Authenticate with your
@@ -24,12 +49,19 @@ type SandboxService struct {
 // holds no session data, and still apply on every session endpoint.
 // `scenarios`, `magic_values`, `risk_cases`, `sample_identity` and
 // `delivery_conventions` describe the mocked session outcomes and the values
-// that trigger them. `travel_rule` is the Didit Test VASP: its identity, the
-// `routes` it answers over, and each scenario's own `route`. Every Test VASP
-// exchange runs in process inside Didit, so `TEST_VASP` is not a live network
-// or email transport and no real VASP is contacted. Pick a Travel Rule scenario
-// by its beneficiary wallet address or by a beneficiary name of the form `Didit
-// Test VASP <suffix>`. See [Travel Rule sandbox
+// that trigger them. `fraud_attempt_samples` lists synthetic fraud-attempt
+// files for anti-fraud pilots (a printed copy, a screen-replay photo and a
+// short screen-replay recording): download each from its `download_path` with
+// the same credential and pair it with one of its `scenarios`. Sandbox
+// simulates the document liveness score, so the scenario (or the
+// `SANDBOX_OCR_PRINTED_COPY` or `SANDBOX_OCR_SCREEN_REPLAY` magic value in
+// `expected_details.first_name`) decides the outcome, not the captured image.
+// `travel_rule` is the Didit Test VASP: its identity, the `routes` it answers
+// over, and each scenario's own `route`. Every Test VASP exchange runs in
+// process inside Didit, so `TEST_VASP` is not a live network or email transport
+// and no real VASP is contacted. Pick a Travel Rule scenario by its beneficiary
+// wallet address or by a beneficiary name of the form `Didit Test VASP
+// <suffix>`. See [Travel Rule sandbox
 // testing](/transaction-monitoring/travel-rule-sandbox).
 //
 //	GET /v1/sandbox/scenarios/
@@ -51,10 +83,15 @@ type SandboxScenarioCatalog struct {
 	MagicValues []SandboxMagicValue `json:"magic_values"`
 
 	// Every risk a sandbox session can be stamped with, and the status it maps to.
-	RiskCases           []SandboxRiskCase          `json:"risk_cases"`
-	SampleIdentity      SandboxSampleIdentity      `json:"sample_identity"`
-	DeliveryConventions SandboxDeliveryConventions `json:"delivery_conventions"`
-	TravelRule          SandboxTestVASP            `json:"travel_rule"`
+	RiskCases      []SandboxRiskCase     `json:"risk_cases"`
+	SampleIdentity SandboxSampleIdentity `json:"sample_identity"`
+
+	// Synthetic fraud-attempt files for anti-fraud pilots, each rendered from the
+	// sample Spain identity card. Download a file from its `download_path` with the
+	// credential that reads this catalog.
+	FraudAttemptSamples []SandboxFraudAttemptSample `json:"fraud_attempt_samples"`
+	DeliveryConventions SandboxDeliveryConventions  `json:"delivery_conventions"`
+	TravelRule          SandboxTestVASP             `json:"travel_rule"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
@@ -283,6 +320,46 @@ type SandboxSampleDocument struct {
 func (r *SandboxSampleDocument) UnmarshalJSON(data []byte) error {
 	return unmarshalResponse(data, r, &r.JSON)
 }
+
+// SandboxFraudAttemptSample is a response object.
+type SandboxFraudAttemptSample struct {
+	// The file's name, used in the download path.
+	FileName SandboxFraudAttemptSampleFileName `json:"file_name"`
+
+	// What the file shows.
+	Shows string `json:"shows"`
+
+	// The `sandbox_scenario` slugs that produce this file's outcome. The file alone
+	// does not decide the outcome: create the session with one of these scenarios,
+	// then capture the file at the document step.
+	Scenarios []string `json:"scenarios"`
+
+	// The path of `GET /v1/sandbox/fraud-attempts/{file_name}/` for this file.
+	DownloadPath string `json:"download_path"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes SandboxFraudAttemptSample leniently.
+func (r *SandboxFraudAttemptSample) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// SandboxFraudAttemptSampleFileName: The file's name, used in the download
+// path.
+//
+// SandboxFraudAttemptSampleFileName is a string with known values below. The
+// set is open: other values may appear and never cause an error.
+type SandboxFraudAttemptSampleFileName string
+
+// Known values of SandboxFraudAttemptSampleFileName.
+const (
+	SandboxFraudAttemptSampleFileNamePrintedCopyJpg  SandboxFraudAttemptSampleFileName = "printed-copy.jpg"
+	SandboxFraudAttemptSampleFileNameScreenReplayJpg SandboxFraudAttemptSampleFileName = "screen-replay.jpg"
+	SandboxFraudAttemptSampleFileNameScreenReplayMp4 SandboxFraudAttemptSampleFileName = "screen-replay.mp4"
+)
 
 // SandboxDeliveryConventions is a response object.
 type SandboxDeliveryConventions struct {

@@ -2891,8 +2891,17 @@ type SessionsCreateParams struct {
 	// the configured attempt budget and fallback. For identity wallets, use
 	// `wallet_cancelled`, `wallet_timeout`, or `wallet_provider_error`; `approve`
 	// simulates a verified wallet. All catalog wallets can be tested in sandbox,
-	// including schemes unavailable on live applications. Simulated attempts are
-	// not charged.
+	// including schemes unavailable on live applications. For an anti-fraud pilot,
+	// use `decline_document_printed_copy` or `review_document_printed_copy` (the
+	// document is scored as a printed copy), or `decline_document_screen_replay` or
+	// `review_document_screen_replay` (the document is scored as shown on another
+	// screen). Each one judges the session with its own document liveness
+	// thresholds, so it ends `Declined` or `In Review` whatever thresholds the
+	// workflow sets. These four are offered only when the session's ID verification
+	// step can capture a photographed document, and they keep the document the user
+	// selected when the workflow accepts it. The catalog's `fraud_attempt_samples`
+	// lists synthetic files to capture with them. Simulated attempts are not
+	// charged.
 	SandboxScenario Opt[string] `json:"sandbox_scenario"`
 
 	// E-signature input for this session. `documents` are the documents to sign,
