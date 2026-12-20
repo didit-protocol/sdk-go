@@ -4785,6 +4785,14 @@ type SessionDecisionDecisionTrace struct {
 	// The warnings that set a `Declined` or `In Review` status.
 	StatusWarnings []SessionDecisionDecisionTraceStatusWarnings `json:"status_warnings"`
 
+	// When a fixed `Approved` node approved the session, this array lists checks
+	// whose current status is `Declined` or `In Review`. Otherwise it is empty. A
+	// step override can change the list without changing the session `status`. An
+	// empty array does not prove every step passed. It excludes signatures. Read
+	// `signatures[].verdict` for the policy outcome and check each required
+	// signer's `status` for `signed`.
+	ChecksNotPassed []SessionDecisionDecisionTraceChecksNotPassed `json:"checks_not_passed"`
+
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
 	JSON ResponseJSON `json:"-"`
@@ -4845,6 +4853,41 @@ type SessionDecisionDecisionTraceStatusWarnings struct {
 func (r *SessionDecisionDecisionTraceStatusWarnings) UnmarshalJSON(data []byte) error {
 	return unmarshalResponse(data, r, &r.JSON)
 }
+
+// SessionDecisionDecisionTraceChecksNotPassed is a response object.
+type SessionDecisionDecisionTraceChecksNotPassed struct {
+	// The payload list the check came from, for example `face_matches`.
+	Source string `json:"source"`
+
+	// The workflow node that ran the check.
+	NodeID string `json:"node_id"`
+
+	// The check's own status.
+	CheckStatus SessionDecisionDecisionTraceChecksNotPassedCheckStatus `json:"check_status"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes SessionDecisionDecisionTraceChecksNotPassed leniently.
+func (r *SessionDecisionDecisionTraceChecksNotPassed) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// SessionDecisionDecisionTraceChecksNotPassedCheckStatus: The check's own
+// status.
+//
+// SessionDecisionDecisionTraceChecksNotPassedCheckStatus is a string with known
+// values below. The set is open: other values may appear and never cause an
+// error.
+type SessionDecisionDecisionTraceChecksNotPassedCheckStatus string
+
+// Known values of SessionDecisionDecisionTraceChecksNotPassedCheckStatus.
+const (
+	SessionDecisionDecisionTraceChecksNotPassedCheckStatusDeclined SessionDecisionDecisionTraceChecksNotPassedCheckStatus = "Declined"
+	SessionDecisionDecisionTraceChecksNotPassedCheckStatusInReview SessionDecisionDecisionTraceChecksNotPassedCheckStatus = "In Review"
+)
 
 // SessionDecisionLinkedRecords: A summary of other records linked to the
 // session. `null` when there is nothing to show, and for workflows that declare
