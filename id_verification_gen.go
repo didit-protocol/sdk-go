@@ -114,9 +114,14 @@ type IDVerificationVerifyParams struct {
 	// Front side of the identity document. Allowed extensions: `tiff`, `jpg`,
 	// `jpeg`, `png`, `webp`, `pdf`. Maximum upload size: **10 MB** (larger files
 	// are rejected with `400`). PDFs are rendered to an image before OCR; encrypted
-	// PDFs require `front_image_password`. Images are automatically compressed to
-	// ~0.5 MB and EXIF orientation is applied. Upload the full, uncropped capture
-	// with all four corners of the document visible. Required.
+	// PDFs require `front_image_password`. Static single-frame images up to 80
+	// megapixels have sensitive metadata stripped and EXIF orientation applied, and
+	// are compressed to ~2 MB when over target (images over 80 megapixels,
+	// multi-page TIFFs, multi-picture JPEGs/MPOs (except single-capture camera
+	// JPEGs carrying only auxiliary HDR gain-map or thumbnail frames), animated
+	// WebP, animated PNG (APNG), and 16-bit color-key transparent PNGs requiring
+	// re-encoding are rejected with a field-level `400`). Upload the full,
+	// uncropped capture with all four corners of the document visible. Required.
 	FrontImage File `json:"-" form:"front_image"`
 
 	// Password to decrypt `front_image` when it is an encrypted PDF. Sending an
@@ -126,8 +131,14 @@ type IDVerificationVerifyParams struct {
 	// Back side of the document - send it whenever the document has one (many ID
 	// cards carry the MRZ or a barcode on the back; omitting it simply leaves the
 	// MRZ and back-side fields empty in the response - this endpoint does not raise
-	// a missing-MRZ warning). Same format and size limits as `front_image`. When
-	// omitted, `back_image` and back-side fields are `null` in the response.
+	// a missing-MRZ warning). Same format, 10 MB upload, 80 MP pixel, ~2 MB
+	// compression target, metadata stripping, and single-frame static-image limits
+	// as `front_image` (images over 80 megapixels, multi-page TIFFs, multi-picture
+	// JPEGs/MPOs (except single-capture camera JPEGs carrying only auxiliary HDR
+	// gain-map or thumbnail frames), animated WebP, animated PNG (APNG), and 16-bit
+	// color-key transparent PNGs requiring re-encoding are rejected with a
+	// field-level `400`). When omitted, `back_image` and back-side fields are
+	// `null` in the response.
 	BackImage Opt[File] `json:"-" form:"back_image"`
 
 	// Password to decrypt `back_image` when it is an encrypted PDF.
