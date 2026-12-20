@@ -4327,7 +4327,12 @@ type SessionDecision struct {
 	// `EMAIL_VERIFICATION`, `IP_ANALYSIS`, `QUESTIONNAIRE`). With `include=events`
 	// each entry becomes an object `{feature, node_id}` instead of a plain string,
 	// and the email feature is renamed: it appears as `EMAIL` in events mode
-	// instead of the `EMAIL_VERIFICATION` used here.
+	// instead of the `EMAIL_VERIFICATION` used here. For `IP_ANALYSIS`,
+	// observations are deduplicated to one entry per `(node_id, ip_address,
+	// device_fingerprint)` - or by the device's persistent identifier when
+	// `device_fingerprint` is absent on native clients (including a later
+	// hardware-finding row for the same node, IP address, and device) - matching
+	// `ip_analyses`.
 	Features []string `json:"features"`
 
 	// The vendor data of the session.
@@ -4473,10 +4478,14 @@ type SessionDecision struct {
 	// singular `ip_analysis` object. `null` until at least one IP-analysis step has
 	// produced data. Each item is the full report, including `node_id`,
 	// feature-level `status`, IP and geolocation data, device fingerprint, and
-	// `warnings[]`. Entries with duplicate `(node_id, ip_address,
-	// device_fingerprint)` are deduplicated server-side: the entry kept is the most
-	// recent observation, in this decision and in the webhooks that carry it, for
-	// user and Business Verification sessions alike.
+	// `warnings[]`. Same-device observations are deduplicated server-side per
+	// `(node_id, ip_address, device_fingerprint)` - or, when `device_fingerprint`
+	// is absent on native clients, by the device's persistent identifier - across
+	// live decisions, `?include=resubmissions` history, and webhook payloads, for
+	// user and Business Verification sessions alike. Each deduplicated device card
+	// shows its newest observation; a stricter earlier observation of the same
+	// device can still hold the session until a reviewer overrides the session
+	// status.
 	IPAnalyses []SessionDecisionIPAnalyses `json:"ip_analyses"`
 
 	// **Array of Location verification results**, one per Location verification
