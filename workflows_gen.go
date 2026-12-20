@@ -226,7 +226,10 @@ type SimpleWorkflowFeature struct {
 	// (`DECLINE`, `REVIEW` or `NO_ACTION`, default `NO_ACTION`) is the verdict when
 	// the quality gate finds the document cut off by the frame on the final capture
 	// attempt, as `image_too_blurry_action` is for blur; digital documents are
-	// exempt. Earlier attempts ask the user to retake the photo.
+	// exempt. Earlier attempts ask the user to retake the photo. For
+	// `DATABASE_VALIDATION`, Brazil's CPF and name check is `bra_cpf_name_check`;
+	// `bra_death_check` is its former id and keeps working where it is already
+	// used. Name only one of the two.
 	Config Opt[map[string]any] `json:"config"`
 
 	// Optional internal label for this workflow node.

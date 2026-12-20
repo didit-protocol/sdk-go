@@ -71,10 +71,11 @@ type DatabaseValidationService struct {
 // **Persistence.** `save_api_request` defaults to **true**: the result is
 // stored as a session (`request_id` works with `GET
 // /v3/session/{sessionId}/decision/`), appears in the console, and fires a
-// `status.updated` webhook. It also controls the `validations` shape -
-// per-service objects when saved, a merged `{field: match}` map when not (a
+// `status.updated` webhook. It also controls the `validations` shape of a live
+// application's answer: per-service objects when saved, a merged `{field:
+// match}` map when not. A sandbox application always gets the merged map. A
 // request that names `mex_sat_taxpayer_lists` gets the per-service objects
-// either way).
+// either way, live or sandbox.
 //
 // **Billing.** Per-service: each service that returns a billable result is
 // charged its own catalog price. Failed or skipped services are not billed, and
@@ -112,8 +113,11 @@ type DatabaseValidationService struct {
 // **Sandbox.** Keys from sandbox applications skip the registry calls and
 // billing and return a static `full_match` response - the sandbox payload
 // always includes `services_used` and `match_score: 100` regardless of how
-// `services` was sent, so don't validate the live extended-shape gating or the
-// 0.0-1.0 `match_score` fraction against sandbox responses.
+// `services` was sent, and its `validations` is the merged field map whatever
+// `save_api_request` says (a request that names `mex_sat_taxpayer_lists` gets
+// the per-service array, as live does), so don't validate the live
+// extended-shape gating, the per-service `validations` array or the 0.0-1.0
+// `match_score` fraction against sandbox responses.
 //
 // Send the request as `application/json`, or as `multipart/form-data` when
 // uploading a `selfie`.
@@ -146,6 +150,19 @@ type DatabaseValidationValidateParams struct {
 	// Discover available services per country via `GET
 	// /v1/organization/database-validation-countries/` (a catalog endpoint not
 	// documented in this spec) or the Business Console workflow editor.
+	// `bra_cpf_name_check` is the current id of Brazil's CPF and name check,
+	// formerly `bra_death_check`. `bra_death_check` keeps working for existing
+	// integrations, and an answer names the id that was sent: in `services_used`,
+	// and in each `validations` entry of a saved live request (`save_api_request:
+	// true`, the default), whose webhook names it too. A request sent with
+	// `save_api_request: false`, and a request from a sandbox application, returns
+	// `validations` as one map of the compared fields, which names no service (a
+	// request that names `mex_sat_taxpayer_lists` gets the per-service array either
+	// way); a request sent with `save_api_request: false` sends no webhook. Sending
+	// both ids in one request returns `400` with this `services` validation error,
+	// before any check runs: `{"services": ["'bra_death_check' is the former id of
+	// 'bra_cpf_name_check': both run the same check, so select only one of
+	// them."]}`.
 	Services Opt[[]string] `json:"services"`
 
 	// DEPRECATED. Accepted for backward compatibility but ignored - the response
@@ -485,10 +502,11 @@ type DatabaseValidationValidateParams struct {
 	NoMatchAction Opt[DatabaseValidationValidateParamsNoMatchAction] `json:"no_match_action"`
 
 	// Persist the validation as a session (console visibility, decision endpoint,
-	// `status.updated` webhook). Also changes the `validations` response shape:
-	// per-service objects when `true` (default), a merged field map when `false` (a
-	// request that names `mex_sat_taxpayer_lists` gets the per-service objects
-	// either way).
+	// `status.updated` webhook). Also changes the `validations` response shape of a
+	// live application: per-service objects when `true` (default), a merged field
+	// map when `false`. A sandbox application always gets the merged map. A request
+	// that names `mex_sat_taxpayer_lists` gets the per-service objects either way,
+	// live or sandbox.
 	SaveAPIRequest Opt[bool] `json:"save_api_request"`
 
 	// Your identifier for the validated user; echoed back and stored with the
@@ -683,20 +701,21 @@ type DatabaseValidationValidateResponseDatabaseValidation struct {
 	// service named. It is a comparison, not the decision: read `status`.
 	MatchType DatabaseValidationValidateResponseDatabaseValidationMatchType `json:"match_type"`
 
-	// Shape depends on `save_api_request`. **`true` (default):** an array of
-	// per-service objects (`service_id`, `service_name`, `validation`,
-	// `outcome_code`, `outcome_detail`, `source_data`). **`false`:** a single flat
-	// object merging the field-level results of all services (`{"full_name":
-	// "full_match", ...}`), except for a request that names
-	// `mex_sat_taxpayer_lists`, which gets the per-service array either way. For
-	// Costa Rica (`cri_cedula`), a DIMEX or a cédula the electoral roll does not
-	// hold is looked up in the national taxpayer registry. When it holds the
-	// number, `source_data` carries the holder's `full_name` from the registry and
-	// `identification_number`, the identifier used for the lookup (no separate
-	// `first_name` or `last_name`). When neither register holds it, the service
-	// ends `INCONCLUSIVE` with empty `source_data`: the check goes to review and is
-	// not billed. It can also end `INVALID_DOCUMENT_FORMAT` (the registry rejected
-	// the number) or `REGISTRY_UNAVAILABLE` (no answer, not billed).
+	// Shape depends on `save_api_request`. **`true` (default), from a live
+	// application:** an array of per-service objects (`service_id`, `service_name`,
+	// `validation`, `outcome_code`, `outcome_detail`, `source_data`). **`false`,
+	// and every request from a sandbox application:** a single flat object merging
+	// the field-level results of all services (`{"full_name": "full_match", ...}`),
+	// except for a request that names `mex_sat_taxpayer_lists`, which gets the
+	// per-service array either way. For Costa Rica (`cri_cedula`), a DIMEX or a
+	// cédula the electoral roll does not hold is looked up in the national taxpayer
+	// registry. When it holds the number, `source_data` carries the holder's
+	// `full_name` from the registry and `identification_number`, the identifier
+	// used for the lookup (no separate `first_name` or `last_name`). When neither
+	// register holds it, the service ends `INCONCLUSIVE` with empty `source_data`:
+	// the check goes to review and is not billed. It can also end
+	// `INVALID_DOCUMENT_FORMAT` (the registry rejected the number) or
+	// `REGISTRY_UNAVAILABLE` (no answer, not billed).
 	Validations any `json:"validations"`
 
 	// `DATABASE_VALIDATION_NO_MATCH` or `DATABASE_VALIDATION_PARTIAL_MATCH` when
