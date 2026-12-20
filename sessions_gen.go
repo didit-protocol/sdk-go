@@ -4398,10 +4398,11 @@ type SessionDecision struct {
 	// time) still produces a report with `is_nfc_skipped: true`.
 	NFCVerifications []SessionDecisionNFCVerifications `json:"nfc_verifications"`
 
-	// **Array of liveness reports** produced by liveness steps in the workflow
-	// graph. Always a JSON array - never a singular `liveness` object. `null` until
-	// at least one liveness step has produced data. Each item is the full report,
-	// including `node_id`, feature-level `status`, `method`, `score`,
+	// **Array of liveness reports** for the current submission, or `null` until a
+	// liveness step produces data. The array contains one result per nonempty
+	// `node_id`. A finished result takes precedence over an unfinished retake for
+	// the same node. Results without a node ID remain separate. Each item is the
+	// full report, including `node_id`, feature-level `status`, `method`, `score`,
 	// `reference_image`, `video_url`, optional `age_estimation`, cross-session
 	// `matches[]`, and `warnings[]`.
 	LivenessChecks []SessionDecisionLivenessChecks `json:"liveness_checks"`
@@ -7087,8 +7088,8 @@ const (
 	SessionDecisionNFCVerificationsWarningsFeatureSignature          SessionDecisionNFCVerificationsWarningsFeature = "SIGNATURE"
 )
 
-// SessionDecisionLivenessChecks: One liveness report - the full report for a
-// single liveness pass.
+// SessionDecisionLivenessChecks: Liveness result for the reported workflow
+// node.
 type SessionDecisionLivenessChecks struct {
 	// Workflow graph node id of the liveness step that produced this report.
 	NodeID string `json:"node_id"`
@@ -7098,7 +7099,9 @@ type SessionDecisionLivenessChecks struct {
 	// individual feature stays `In Review`.
 	Status SessionDecisionLivenessChecksStatus `json:"status"`
 
-	// Method used for liveness detection
+	// For new captures, `method` reports the liveness method actually performed. A
+	// passive desktop capture returns `PASSIVE` even if the workflow specifies
+	// `ACTIVE_3D`. Older captures may still show the configured method.
 	Method string `json:"method"`
 
 	// Confidence score of the liveness check
@@ -7107,7 +7110,8 @@ type SessionDecisionLivenessChecks struct {
 	// URL of the reference image used
 	ReferenceImage string `json:"reference_image"`
 
-	// URL of the liveness check video
+	// Presigned URL for the active or passive liveness recording, or `null` if the
+	// capture has no recording.
 	VideoURL string `json:"video_url"`
 
 	// Estimated age of the person
