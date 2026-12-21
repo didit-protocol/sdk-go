@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.78.0](https://github.com/didit-protocol/sdk-go/compare/v1.77.0...v1.78.0) (2026-12-21)
+
+
+### Features
+
+* **spec:** sync API spec 2026-12-21 ([74fb2d2](https://github.com/didit-protocol/sdk-go/commit/74fb2d23422fba81bc6647b781b7b55547db34eb))
+
+
+### API changes that can break typed code
+
+* **spec:** `GET /v3/session/{sessionId}/decision/` response `signatures[].documents[].fields[].role`: can now be null ([74fb2d2](https://github.com/didit-protocol/sdk-go/commit/74fb2d23422fba81bc6647b781b7b55547db34eb))
+* **spec:** `POST /v3/session/{sessionId}/signatures/{nodeId}/validate/` response `signatures[].documents[].fields[].role`: can now be null ([74fb2d2](https://github.com/didit-protocol/sdk-go/commit/74fb2d23422fba81bc6647b781b7b55547db34eb))
+* **spec:** `POST /v3/session/import-shared/` response `signatures[].documents[].fields[].role`: can now be null ([74fb2d2](https://github.com/didit-protocol/sdk-go/commit/74fb2d23422fba81bc6647b781b7b55547db34eb))
+
 ## [1.77.0](https://github.com/didit-protocol/sdk-go/compare/v1.76.0...v1.77.0) (2026-12-21)
 
 
