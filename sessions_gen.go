@@ -18331,17 +18331,22 @@ type SessionImportJob struct {
 
 	// What a dry run found: `total`, `by_status`, `already_in_didit`,
 	// `same_person`, `not_finished`, `failed`, `unmapped_statuses` and `checks`
-	// (only the checks that fired, the same list as the job's `checks`).
-	DryRunSummary          map[string]any `json:"dry_run_summary"`
-	FaceTemplatesEnabled   bool           `json:"face_templates_enabled"`
-	LawfulBasisConfirmedAt time.Time      `json:"lawful_basis_confirmed_at"`
-	NotFinishedCount       int64          `json:"not_finished_count"`
-	SamePersonCount        int64          `json:"same_person_count"`
-	FaceTemplatesCount     int64          `json:"face_templates_count"`
-	FaceDuplicatesCount    int64          `json:"face_duplicates_count"`
-	FaceBlocklistHitsCount int64          `json:"face_blocklist_hits_count"`
-	CreatedByName          string         `json:"created_by_name"`
-	CreatedByEmail         string         `json:"created_by_email"`
+	// (only the checks that fired, the same list as the job's `checks`). A row with
+	// an invalid or future `biometric_consent_at` is counted in
+	// `dry_run_summary.failed` and in none of the other counts, as the import
+	// itself rejects it.
+	DryRunSummary map[string]any `json:"dry_run_summary"`
+
+	// Whether face templates are built from the imported selfies.
+	FaceTemplatesEnabled   bool      `json:"face_templates_enabled"`
+	LawfulBasisConfirmedAt time.Time `json:"lawful_basis_confirmed_at"`
+	NotFinishedCount       int64     `json:"not_finished_count"`
+	SamePersonCount        int64     `json:"same_person_count"`
+	FaceTemplatesCount     int64     `json:"face_templates_count"`
+	FaceDuplicatesCount    int64     `json:"face_duplicates_count"`
+	FaceBlocklistHitsCount int64     `json:"face_blocklist_hits_count"`
+	CreatedByName          string    `json:"created_by_name"`
+	CreatedByEmail         string    `json:"created_by_email"`
 
 	// The monthly limit this job counts against: `provider` for a migration read
 	// from another provider (`source=provider`), `file` for an upload or file URL.
@@ -18374,6 +18379,18 @@ type SessionImportJob struct {
 
 	// Who undid the import.
 	UndoneBy string `json:"undone_by"`
+
+	// Version of the attestation wording the operator confirmed; `null` when nobody
+	// attested.
+	BiometricAttestationVersion string `json:"biometric_attestation_version"`
+
+	// Whether the operator attested a lawful basis for the job's selfies and
+	// liveness videos.
+	BiometricAttestationCoversSelfies bool `json:"biometric_attestation_covers_selfies"`
+
+	// Whether the job was started with `skip_selfies`: no selfie or liveness video
+	// is ingested.
+	BiometricSkipSelfies bool `json:"biometric_skip_selfies"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
@@ -18720,9 +18737,22 @@ type SessionsImportsCreateParams struct {
 	// Requires `lawful_basis_confirmed`.
 	FaceTemplates Opt[bool] `json:"face_templates"`
 
-	// Confirms you have a lawful basis to share these selfies with Didit as
-	// processor.
+	// Attest that you have a lawful basis to share the selfies and liveness videos
+	// of this import with Didit as processor. Without it, the import keeps every
+	// KYC record and leaves the face media out, unless a record carries its own
+	// `biometric_consent_at`. A record of a person in a US state whose law covers
+	// biometrics (Illinois, Texas, Colorado) needs its own `biometric_consent_at`
+	// whatever you attest. Required for `face_templates`.
 	LawfulBasisConfirmed Opt[bool] `json:"lawful_basis_confirmed"`
+
+	// Import the KYC records only: no selfie or liveness video is ingested, not
+	// even for a record that carries its own `biometric_consent_at`, and no face
+	// template is built. Cannot be combined with `face_templates`.
+	SkipSelfies Opt[bool] `json:"skip_selfies"`
+
+	// Version of the attestation wording you confirmed. Defaults to the current
+	// version. Recorded on the job with who confirmed it and from where.
+	BiometricAttestationVersion Opt[string] `json:"biometric_attestation_version"`
 
 	// Canonical CSV or NDJSON file. Use NDJSON for large imports. Maximum upload
 	// size 25 MB (use `source_file_url` for bigger files). Mutually exclusive with
@@ -19426,6 +19456,21 @@ type SessionsImportsRetryParams struct {
 	// The record IDs or export file again, for `api_ids` and `export_file`
 	// providers.
 	File Opt[File] `json:"-" form:"file"`
+
+	// Attest lawful basis for ingesting selfies and liveness videos on the retry.
+	// File and API retries create a new job and require re-attesting; in-place
+	// Sumsub provider resumes preserve the original job's recorded attestation
+	// unless you override it.
+	LawfulBasisConfirmed Opt[bool] `json:"lawful_basis_confirmed"`
+
+	// Import the KYC records only: no selfie or liveness video is ingested, not
+	// even for a record that carries its own `biometric_consent_at`, and no face
+	// template is built. Cannot be combined with `face_templates`.
+	SkipSelfies Opt[bool] `json:"skip_selfies"`
+
+	// Version of the attestation wording you confirmed. Defaults to the current
+	// version. Recorded on the job with who confirmed it and from where.
+	BiometricAttestationVersion Opt[string] `json:"biometric_attestation_version"`
 }
 
 // MarshalJSON encodes the fields that are set.
@@ -19446,9 +19491,22 @@ type SessionsImportsStartParams struct {
 	// Requires `lawful_basis_confirmed`.
 	FaceTemplates Opt[bool] `json:"face_templates"`
 
-	// Confirms you have a lawful basis to share these selfies with Didit as
-	// processor.
+	// Sent on its own, it replaces the attestation saved on the job: `true` records
+	// a new attestation, `false` withdraws it (and turns `face_templates` off).
+	// Left out, the saved attestation is kept, so a request that only changes
+	// `face_templates` never wipes it.
 	LawfulBasisConfirmed Opt[bool] `json:"lawful_basis_confirmed"`
+
+	// Import the KYC records only: no selfie or liveness video is ingested, not
+	// even for a record that carries its own `biometric_consent_at`, and no face
+	// template is built. Cannot be combined with `face_templates`. Sending `false`
+	// lifts a skip chosen on the dry run. Sending `true` clears the attestation and
+	// `face_templates`.
+	SkipSelfies Opt[bool] `json:"skip_selfies"`
+
+	// Version of the attestation wording you confirmed. Defaults to the current
+	// version. Recorded on the job with who confirmed it and from where.
+	BiometricAttestationVersion Opt[string] `json:"biometric_attestation_version"`
 }
 
 // MarshalJSON encodes the fields that are set.
