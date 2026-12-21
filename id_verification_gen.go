@@ -219,6 +219,22 @@ type IDVerificationVerifyParams struct {
 	// JSON-encoded string field (e.g. `metadata={"flow":"onboarding"}`) - it is
 	// parsed into an object.
 	Metadata Opt[map[string]any] `json:"metadata"`
+
+	// Optional. The processing basis of this request, recorded on the saved
+	// session. Unknown keys return `400`. How long the biometric data is kept is
+	// set by the application's retention settings and by the statutory limit of a
+	// covered state, never by the request. Recorded only when
+	// `save_api_request=true`, because that is when the request is saved as a
+	// session. In multipart requests, send it as a JSON-encoded string field.
+	Processing Opt[IDVerificationVerifyParamsProcessing] `json:"processing"`
+
+	// Optional. Explicit biometric consent you already collected from the person,
+	// recorded on the saved session as `status: "given"` with trigger
+	// `customer_collected`. See [Biometric
+	// consent](/getting-started/biometric-consent). Recorded only when
+	// `save_api_request=true`, because that is when the request is saved as a
+	// session. In multipart requests, send it as a JSON-encoded string field.
+	BiometricConsent Opt[IDVerificationVerifyParamsBiometricConsent] `json:"biometric_consent"`
 }
 
 // MarshalJSON encodes the fields that are set.
@@ -327,6 +343,51 @@ const (
 	IDVerificationVerifyParamsPreferredCharactersLatin    IDVerificationVerifyParamsPreferredCharacters = "latin"
 	IDVerificationVerifyParamsPreferredCharactersNonLatin IDVerificationVerifyParamsPreferredCharacters = "non_latin"
 )
+
+// IDVerificationVerifyParamsProcessing: Optional. The processing basis of this
+// request, recorded on the saved session. Unknown keys return `400`. How long
+// the biometric data is kept is set by the application's retention settings and
+// by the statutory limit of a covered state, never by the request. Recorded
+// only when `save_api_request=true`, because that is when the request is saved
+// as a session. In multipart requests, send it as a JSON-encoded string field.
+type IDVerificationVerifyParamsProcessing struct {
+	// Why the biometric data is processed (free text, for example `authentication`
+	// or `fraud_prevention`).
+	Purposes Opt[[]string] `json:"purposes"`
+
+	// Where the person is: ISO 3166-2 subdivision codes (`US-IL`, `ES-M`) or US
+	// state codes (`IL`). Every covered state in the list is recorded, so
+	// `["US-NY", "US-IL"]` puts the person under the Illinois limit too. A
+	// subdivision of another country never matches the US state with the same
+	// letters (`MX-CO` is not Colorado).
+	Jurisdictions Opt[[]string] `json:"jurisdictions"`
+}
+
+// MarshalJSON encodes the fields that are set.
+func (r IDVerificationVerifyParamsProcessing) MarshalJSON() ([]byte, error) {
+	return marshalParams(r)
+}
+
+// IDVerificationVerifyParamsBiometricConsent: Optional. Explicit biometric
+// consent you already collected from the person, recorded on the saved session
+// as `status: "given"` with trigger `customer_collected`. See [Biometric
+// consent](/getting-started/biometric-consent). Recorded only when
+// `save_api_request=true`, because that is when the request is saved as a
+// session. In multipart requests, send it as a JSON-encoded string field.
+type IDVerificationVerifyParamsBiometricConsent struct {
+	// When the person gave explicit biometric consent (ISO 8601). Cannot be in the
+	// future. Required.
+	GivenAt time.Time `json:"given_at"`
+
+	// Version id of the consent text the person accepted, in your own records.
+	// Required.
+	TextVersion string `json:"text_version"`
+}
+
+// MarshalJSON encodes the fields that are set.
+func (r IDVerificationVerifyParamsBiometricConsent) MarshalJSON() ([]byte, error) {
+	return marshalParams(r)
+}
 
 // IDVerificationVerifyResponse is a response object.
 type IDVerificationVerifyResponse struct {
