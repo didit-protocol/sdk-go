@@ -55,10 +55,11 @@ type DatabaseValidationService struct {
 // technical selfie problem (retake), unlike the definitive
 // `BIOMETRIC_NO_MATCH`. The overall `match_type` aggregates the services that
 // compared fields (any full → `full_match`, else any partial → `partial_match`,
-// else `no_match`), except that a rejected fingerprint, a fraud-list hit and a
-// deceased flag without compared fields override it whatever another service
-// returned; a rejected selfie makes only its own service `no_match`. `status`
-// is the decision: the results raise warnings, and
+// else `no_match`), except that a rejected fingerprint, a fraud-list hit, a
+// `DECEASED` answer from Brazil's CPF and name check and a deceased flag
+// without compared fields override it whatever another service returned; a
+// rejected selfie makes only its own service `no_match`. `status` is the
+// decision: the results raise warnings, and
 // `no_match_action`/`partial_match_action` decide what each warning does (see
 // `match_type` and `status` in the response). `validation_type` is derived:
 // `two_by_two` when two or more distinct services produced a full match (on the
@@ -681,13 +682,15 @@ type DatabaseValidationValidateResponseDatabaseValidation struct {
 
 	// Overall comparison result across the services that compared fields: any
 	// `full_match` → `full_match`; else any `partial_match` → `partial_match`; else
-	// `no_match`. Three results override the aggregate whatever another service
+	// `no_match`. Four results override the aggregate whatever another service
 	// returned: a rejected fingerprint comparison floors it to `no_match`, a
 	// fraud-list hit from the South Africa fraud screening floors it to
-	// `partial_match`, and a deceased flag that carries no compared fields floors
-	// it to `no_match` (a `DECEASED` answer that does compare fields, such as
-	// Brazil's death check, keeps its own comparison, and a deceased flag alone
-	// leaves `match_type` `null`). A rejected selfie (`validation.biometric:
+	// `partial_match`, a `DECEASED` answer from Brazil's CPF and name check
+	// (`bra_cpf_name_check`, formerly `bra_death_check`) floors it to `no_match`
+	// however well the submitted data matches the record, and a deceased flag that
+	// carries no compared fields floors it to `no_match` (any other `DECEASED`
+	// answer that does compare fields keeps its own comparison, and a deceased flag
+	// alone leaves `match_type` `null`). A rejected selfie (`validation.biometric:
 	// no_match`) is a per-service rule: it makes that service's comparison
 	// `no_match`, and another service's full match can still make the request
 	// `full_match`. A service that compared nothing (an `INCONCLUSIVE` answer, an
@@ -854,24 +857,26 @@ const (
 // DatabaseValidationValidateResponseDatabaseValidationMatchType: Overall
 // comparison result across the services that compared fields: any `full_match`
 // → `full_match`; else any `partial_match` → `partial_match`; else `no_match`.
-// Three results override the aggregate whatever another service returned: a
+// Four results override the aggregate whatever another service returned: a
 // rejected fingerprint comparison floors it to `no_match`, a fraud-list hit
-// from the South Africa fraud screening floors it to `partial_match`, and a
-// deceased flag that carries no compared fields floors it to `no_match` (a
-// `DECEASED` answer that does compare fields, such as Brazil's death check,
-// keeps its own comparison, and a deceased flag alone leaves `match_type`
-// `null`). A rejected selfie (`validation.biometric: no_match`) is a
-// per-service rule: it makes that service's comparison `no_match`, and another
-// service's full match can still make the request `full_match`. A service that
-// compared nothing (an `INCONCLUSIVE` answer, an outcome-only screening) does
-// not contribute, so `match_type` can be `null`, or report another service's
-// match while the inconclusive service still sends the request to review. A
-// service that ends `REGISTRY_UNAVAILABLE` does not contribute either,
-// including one whose first source found no match before its second source
-// failed to answer: that no-match is not counted, so with that service alone
-// `match_type` is `null`, not `no_match`. `mex_sat_taxpayer_lists`, a
-// screening, counts only when it is the only service named. It is a comparison,
-// not the decision: read `status`.
+// from the South Africa fraud screening floors it to `partial_match`, a
+// `DECEASED` answer from Brazil's CPF and name check (`bra_cpf_name_check`,
+// formerly `bra_death_check`) floors it to `no_match` however well the
+// submitted data matches the record, and a deceased flag that carries no
+// compared fields floors it to `no_match` (any other `DECEASED` answer that
+// does compare fields keeps its own comparison, and a deceased flag alone
+// leaves `match_type` `null`). A rejected selfie (`validation.biometric:
+// no_match`) is a per-service rule: it makes that service's comparison
+// `no_match`, and another service's full match can still make the request
+// `full_match`. A service that compared nothing (an `INCONCLUSIVE` answer, an
+// outcome-only screening) does not contribute, so `match_type` can be `null`,
+// or report another service's match while the inconclusive service still sends
+// the request to review. A service that ends `REGISTRY_UNAVAILABLE` does not
+// contribute either, including one whose first source found no match before its
+// second source failed to answer: that no-match is not counted, so with that
+// service alone `match_type` is `null`, not `no_match`.
+// `mex_sat_taxpayer_lists`, a screening, counts only when it is the only
+// service named. It is a comparison, not the decision: read `status`.
 //
 // DatabaseValidationValidateResponseDatabaseValidationMatchType is a string
 // with known values below. The set is open: other values may appear and never
