@@ -87,7 +87,7 @@ func TestListsUpdate(t *testing.T) {
 }
 
 func TestListsEntriesCreate(t *testing.T) {
-	client, mock := newMockClient(t, 201, "application/json", `{"uuid":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","value":"+14155552671","display_label":"","comment":"Reported fraud","added_by":"api","reference_session_id":null,"reference_session_number":null,"reference_session_type":null,"reference_object_uuid":null,"metadata":null,"created_at":"2026-10-12T10:04:51.220391Z"}`)
+	client, mock := newMockClient(t, 201, "application/json", `{"uuid":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","value":"+14155552671","display_label":"","comment":"Reported fraud","added_by":"api","reference_session_id":null,"reference_session_number":null,"reference_session_type":null,"reference_object_uuid":null,"metadata":null,"created_at":"2026-10-12T10:04:51.220391Z","expires_at":null,"jurisdiction":""}`)
 	var params didit.ListsEntriesCreateParams
 	mustUnmarshal(t, `{"value":"+14155552671","comment":"Reported fraud"}`, &params)
 	res, err := client.Lists.Entries.Create(context.Background(), "list-uuid-1", params)
@@ -98,7 +98,7 @@ func TestListsEntriesCreate(t *testing.T) {
 	req.expect(t, "POST", "/v3/lists/list-uuid-1/entries/")
 	req.expectAPIKey(t)
 	req.expectJSON(t, `{"value":"+14155552671","comment":"Reported fraud"}`)
-	expectFields(t, res.JSON, []string{"uuid", "value", "display_label", "comment", "added_by", "created_at"})
+	expectFields(t, res.JSON, []string{"uuid", "value", "display_label", "comment", "added_by", "created_at", "jurisdiction"})
 }
 
 func TestListsEntriesDelete(t *testing.T) {
@@ -112,7 +112,7 @@ func TestListsEntriesDelete(t *testing.T) {
 }
 
 func TestListsEntriesList(t *testing.T) {
-	client, mock := newMockClient(t, 200, "application/json", `{"count":2,"next":null,"previous":null,"results":[{"uuid":"bbbbbbbb-cccc-dddd-eeee-ffffffffffff","value":"X1234567","display_label":"Jane Doe - X1234567","comment":"","added_by":"api","reference_session_id":"33333333-4444-5555-6666-777777777777","reference_session_number":1042,"reference_session_type":"kyc","reference_object_uuid":"66666666-7777-8888-9999-000000000000","metadata":{"full_name":"Jane Doe","issuing_state":"ESP","document_type":"ID","region":"","document_number":"X1234567"},"created_at":"2026-10-12T10:06:12.774915Z"},{"uuid":"eeeeeeee-ffff-0000-1111-222222222222","value":"y7654321","display_label":"","comment":"Reported by a partner","added_by":"api","reference_session_id":null,"reference_session_number":null,"reference_session_type":null,"reference_object_uuid":null,"metadata":null,"created_at":"2026-10-03T07:48:30.552810Z"}]}`)
+	client, mock := newMockClient(t, 200, "application/json", `{"count":2,"next":null,"previous":null,"results":[{"uuid":"bbbbbbbb-cccc-dddd-eeee-ffffffffffff","value":"X1234567","display_label":"Jane Doe - X1234567","comment":"","added_by":"api","reference_session_id":"33333333-4444-5555-6666-777777777777","reference_session_number":1042,"reference_session_type":"kyc","reference_object_uuid":"66666666-7777-8888-9999-000000000000","metadata":{"full_name":"Jane Doe","issuing_state":"ESP","document_type":"ID","region":"","document_number":"X1234567"},"created_at":"2026-10-12T10:06:12.774915Z","expires_at":null,"jurisdiction":""},{"uuid":"eeeeeeee-ffff-0000-1111-222222222222","value":"y7654321","display_label":"","comment":"Reported by a partner","added_by":"api","reference_session_id":null,"reference_session_number":null,"reference_session_type":null,"reference_object_uuid":null,"metadata":null,"created_at":"2026-10-03T07:48:30.552810Z","expires_at":null,"jurisdiction":""}]}`)
 	var params didit.ListsEntriesListParams
 	params.Search = didit.String("value")
 	params.ReferenceSessionID = didit.String("3fa85f64-5717-4562-b3fc-2c963f66afa6")
@@ -132,11 +132,11 @@ func TestListsEntriesList(t *testing.T) {
 	if len(res.Results) == 0 {
 		t.Fatal("no results")
 	}
-	expectFields(t, res.Results[0].JSON, []string{"uuid", "value", "display_label", "comment", "added_by", "reference_session_id", "reference_session_number", "reference_session_type", "reference_object_uuid", "metadata", "created_at"})
+	expectFields(t, res.Results[0].JSON, []string{"uuid", "value", "display_label", "comment", "added_by", "reference_session_id", "reference_session_number", "reference_session_type", "reference_object_uuid", "metadata", "created_at", "jurisdiction"})
 }
 
 func TestListsEntriesUploadFace(t *testing.T) {
-	client, mock := newMockClient(t, 201, "application/json", `{"uuid":"cccccccc-dddd-eeee-ffff-000000000000","value":"44444444-5555-6666-7777-888888888888","display_label":"Manually uploaded face","comment":"Known fraud attempt","added_by":"api","reference_session_id":null,"reference_session_number":null,"reference_session_type":null,"reference_object_uuid":"44444444-5555-6666-7777-888888888888","metadata":{"reference_image_url":"https://media.example.com/faces/reference.jpg?expires=1760263938\u0026signature=3f9a1c"},"created_at":"2026-10-12T10:12:18.904467Z"}`)
+	client, mock := newMockClient(t, 201, "application/json", `{"uuid":"cccccccc-dddd-eeee-ffff-000000000000","value":"44444444-5555-6666-7777-888888888888","display_label":"Manually uploaded face","comment":"Known fraud attempt","added_by":"api","reference_session_id":null,"reference_session_number":null,"reference_session_type":null,"reference_object_uuid":"44444444-5555-6666-7777-888888888888","metadata":{"reference_image_url":"https://media.example.com/faces/reference.jpg?expires=1760263938\u0026signature=3f9a1c"},"created_at":"2026-10-12T10:12:18.904467Z","expires_at":"2027-10-12T10:12:18.904467Z","jurisdiction":""}`)
 	var params didit.ListsEntriesUploadFaceParams
 	mustUnmarshal(t, `{"image":"/9j/4AAQSkZJRgABAQAAAQABAAD...","comment":"Known fraud attempt"}`, &params)
 	res, err := client.Lists.Entries.UploadFace(context.Background(), "list-uuid-1", params)
@@ -147,5 +147,5 @@ func TestListsEntriesUploadFace(t *testing.T) {
 	req.expect(t, "POST", "/v3/lists/list-uuid-1/entries/face-upload/")
 	req.expectAPIKey(t)
 	req.expectJSON(t, `{"image":"/9j/4AAQSkZJRgABAQAAAQABAAD...","comment":"Known fraud attempt"}`)
-	expectFields(t, res.JSON, []string{"uuid", "value", "display_label", "comment", "added_by", "reference_object_uuid", "metadata", "created_at"})
+	expectFields(t, res.JSON, []string{"uuid", "value", "display_label", "comment", "added_by", "reference_object_uuid", "metadata", "created_at", "expires_at", "jurisdiction"})
 }
