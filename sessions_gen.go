@@ -5708,9 +5708,24 @@ type SessionDecisionIDVerificationsWalletVerification struct {
 	// normalized `full_name` and `date_of_birth`. Both number keys are optional:
 	// they are absent when the person declines to share the number on the BankID
 	// consent screen, and the sign-in still completes on the name and date of
-	// birth. Declared `expected_details` stay optional: when a session declares
-	// them, a verified identity that contradicts them raises the expected-details
-	// warning (`FULL_NAME_MISMATCH_WITH_PROVIDED`, `DOB_MISMATCH_WITH_PROVIDED` or
+	// birth. An EU Digital Identity Wallet (EUDI) sign-in returns the person
+	// identification data (PID) attributes `given_name`, `family_name`,
+	// `birth_date` (`YYYY-MM-DD`) and `issuing_country`, plus `nationality` when
+	// the PID carries nationalities: one ISO 3166-1 alpha-3 code, the issuing
+	// country's when the person holds it and the first listed otherwise.
+	// `nationality` is absent when the PID lists none; the normalized `full_name`
+	// and `date_of_birth` are on the ID verification result. When the workflow
+	// declines an EUDI sign-in that was refused (`on_failure` set to `decline`),
+	// the declined wallet ID verification carries `{"error": "<refusal_code>"}`
+	// here instead of the PID attributes, where `<refusal_code>` names why the
+	// presentation was refused, for example a required PID claim that is missing
+	// (`missing_family_name`), a credential or signer that failed its status check
+	// (`credential_invalid`, `signer_certificate_revoked`) or a malformed status
+	// claim (`status_claim_malformed`); no PID attributes are returned for a
+	// refused presentation. Declared `expected_details` stay optional: when a
+	// session declares them, a verified identity that contradicts them raises the
+	// expected-details warning (`FULL_NAME_MISMATCH_WITH_PROVIDED`,
+	// `DOB_MISMATCH_WITH_PROVIDED` or
 	// `IDENTIFICATION_NUMBER_MISMATCH_WITH_PROVIDED`), handled by the workflow's
 	// expected-details mismatch action.
 	Attributes map[string]any `json:"attributes"`
