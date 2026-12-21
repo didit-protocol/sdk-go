@@ -198,9 +198,14 @@ func (r *ListsEntriesService) ListAutoPaging(ctx context.Context, listUUID strin
 // whose `value` and `reference_object_uuid` are the UUID of the new face. A
 // blocklisted face declines new sessions whose face matches; an allowlisted
 // face skips the duplicated-face action and never overrides a blocklist match.
-// In a sandbox application the image is not analyzed and the entry matches
-// nothing. A scoped API key needs `workflows: write`. To list a face from an
-// existing session, use [Create a list
+// A face entry is finite: it expires after `expires_in_days` (365 by default)
+// or at `expires_at` (at most 3650 days from now), whichever you send, and
+// Didit then removes the entry with its face, vectors and images. The
+// application's biometric retention and a US state's statutory cap
+// (`jurisdiction`) can shorten it; the response's `expires_at` is the date that
+// applies. In a sandbox application the image is not analyzed and the entry
+// matches nothing. A scoped API key needs `workflows: write`. To list a face
+// from an existing session, use [Create a list
 // entry](https://docs.didit.me/management-api/lists/create-entry) with
 // `reference_session_id` instead.
 //
@@ -537,6 +542,40 @@ type ListsEntriesCreateParams struct {
 	// dropped if you send them. For an entry read from a session, Didit's keys are
 	// merged with yours.
 	Metadata Opt[ListsEntriesCreateParamsMetadata] `json:"metadata"`
+
+	// Only with a document-capture `face_image_source` (`front_image_camera_front`
+	// or `back_image_camera_front`); sent with any other entry, including one taken
+	// from a session's liveness face, it is refused with a `400` (liveness-face
+	// entries stay decoupled on operational session deletion and are purged on
+	// entry removal, User deletion, or covered US state caps, rather than using
+	// these fields). How many days the face is kept before Didit removes it from
+	// the list. Defaults to 365. Send either `expires_in_days` or `expires_at`, not
+	// both. The application's biometric retention and the statutory cap of the
+	// person's state can shorten it: the entry's `expires_at` in the response is
+	// the date that applies.
+	ExpiresInDays Opt[int64] `json:"expires_in_days"`
+
+	// Only with a document-capture `face_image_source` (`front_image_camera_front`
+	// or `back_image_camera_front`); sent with any other entry, including one taken
+	// from a session's liveness face, it is refused with a `400` (liveness-face
+	// entries stay decoupled on operational session deletion and are purged on
+	// entry removal, User deletion, or covered US state caps, rather than using
+	// these fields). When Didit removes the face from the list (ISO 8601, in the
+	// future, at most 3650 days ahead), instead of `expires_in_days`. Shortened the
+	// same way.
+	ExpiresAt Opt[time.Time] `json:"expires_at"`
+
+	// Only with a document-capture `face_image_source` (`front_image_camera_front`
+	// or `back_image_camera_front`); sent with any other entry, including one taken
+	// from a session's liveness face, it is refused with a `400` (liveness-face
+	// entries stay decoupled on operational session deletion and are purged on
+	// entry removal, User deletion, or covered US state caps, rather than using
+	// these fields). ISO 3166-2 subdivision of the person (for example `US-IL`; a
+	// US state may also be sent as `IL`). A US state with a statutory retention cap
+	// shortens the entry's `expires_at`. Subdivisions of other countries or
+	// non-capped US states are stored without shortening it. A value that is not a
+	// subdivision is refused with a `400`.
+	Jurisdiction Opt[string] `json:"jurisdiction"`
 }
 
 // MarshalJSON encodes the fields that are set.
@@ -643,6 +682,22 @@ type ComplianceListEntry struct {
 
 	// When the entry was added.
 	CreatedAt time.Time `json:"created_at"`
+
+	// When the entry expires. A face added via Upload a face to a list or from a
+	// document-capture selfie always carries one: when it passes, Didit removes the
+	// entry together with its stored face, vectors and uploaded images, and the
+	// face stops matching. `null` for non-face entries, legacy face entries created
+	// before finite expiry existed, and entries taken from a session's liveness
+	// face (which remain on the list as decoupled entries if the session is
+	// operationally deleted, and are purged when you remove the entry, delete the
+	// User, or a covered US state's statutory cap is reached).
+	ExpiresAt time.Time `json:"expires_at"`
+
+	// ISO 3166-2 subdivision stored for the entry (for example `US-IL`, `US-NY`,
+	// `CA-QC`, or `ES-MD`). US states with a statutory biometric retention cap
+	// shorten `expires_at`; subdivisions of other countries or non-capped US states
+	// are stored without shortening it. Empty string when not recorded.
+	Jurisdiction string `json:"jurisdiction"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
@@ -820,6 +875,24 @@ type ListsEntriesUploadFaceParams struct {
 
 	// Optional free-text note, such as the reason for listing.
 	Comment Opt[string] `json:"comment"`
+
+	// How many days the face is kept before Didit removes it from the list.
+	// Defaults to 365. Send either `expires_in_days` or `expires_at`, not both. The
+	// application's biometric retention and the statutory cap of the person's state
+	// can shorten it: the entry's `expires_at` in the response is the date that
+	// applies.
+	ExpiresInDays Opt[int64] `json:"expires_in_days"`
+
+	// When Didit removes the face from the list (ISO 8601, in the future and at
+	// most 3650 days from now), instead of `expires_in_days`. Shortened the same
+	// way.
+	ExpiresAt Opt[time.Time] `json:"expires_at"`
+
+	// ISO 3166-2 subdivision of the person (for example `US-IL`; a US state may
+	// also be sent as `IL`). A US state with a statutory retention cap shortens the
+	// entry's `expires_at`. Subdivisions of other countries are stored and never
+	// shorten it. A value that is not a subdivision is refused with a `400`.
+	Jurisdiction Opt[string] `json:"jurisdiction"`
 }
 
 // MarshalJSON encodes the fields that are set.
