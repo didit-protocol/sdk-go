@@ -1983,6 +1983,28 @@ func (r *SessionsSignaturesService) DownloadFieldImage(ctx context.Context, sess
 	return r.client.do(ctx, &apiRequest{method: http.MethodGet, path: "/v3/session/{sessionId}/signatures/{nodeId}/fields/{fieldId}/image/", pathParams: []string{"sessionId", sessionID, "nodeId", nodeID, "fieldId", fieldID}, binary: true, accept: "image/png"}, nil, opts)
 }
 
+// Resend: Resend a signer's invitation.
+//
+// Email a pending co-signer their signing link again. Allowed once every 60
+// seconds per signer.
+//
+// Your custom-access API key needs **Sessions** write. Errors: `404`
+// `signature_signer_not_found`; `409` `signature_already_signed`,
+// `signature_waiting_previous_signer`, `signature_declined_by_signer`,
+// `signature_signer_email_missing` or `signature_state_conflict`; `410`
+// `signature_voided` or `signature_link_expired`; `429`
+// `signature_resend_too_soon` with `resend_after`; `503`
+// `signature_email_delivery_failed`.
+//
+//	POST /v3/session/{sessionId}/signatures/{nodeId}/signers/{signerId}/resend/
+func (r *SessionsSignaturesService) Resend(ctx context.Context, sessionID string, nodeID string, signerID string, opts ...option.RequestOption) (*SessionsSignaturesResendResponse, error) {
+	res := new(SessionsSignaturesResendResponse)
+	if _, err := r.client.do(ctx, &apiRequest{method: http.MethodPost, path: "/v3/session/{sessionId}/signatures/{nodeId}/signers/{signerId}/resend/", pathParams: []string{"sessionId", sessionID, "nodeId", nodeID, "signerId", signerID}}, res, opts); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
 // Validate: Validate signatures again.
 //
 // Re-check the signed documents of an E-signature step. Didit re-reads every
@@ -2002,6 +2024,28 @@ func (r *SessionsSignaturesService) DownloadFieldImage(ctx context.Context, sess
 func (r *SessionsSignaturesService) Validate(ctx context.Context, sessionID string, nodeID string, params SessionsSignaturesValidateParams, opts ...option.RequestOption) (*SessionsSignaturesValidateResponse, error) {
 	res := new(SessionsSignaturesValidateResponse)
 	if _, err := r.client.do(ctx, &apiRequest{method: http.MethodPost, path: "/v3/session/{sessionId}/signatures/{nodeId}/validate/", pathParams: []string{"sessionId", sessionID, "nodeId", nodeID}, params: params, body: bodyJSON}, res, opts); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+// Void: Void a signing request.
+//
+// Cancel a co-signing request before every signer has signed. Every signer of
+// the step who has not signed becomes `voided` with the verdict `Declined`,
+// Didit records the `SIGNATURE_VOIDED` warning, and a session that is still
+// undecided is declined. A signer's link then answers `410` with
+// `signature_voided`. Repeating the call returns the voided step again.
+//
+// Your custom-access API key needs **Sessions** write (and **Decisions**
+// write). Returns `409` with `signature_already_completed` once every signer
+// has signed, and `409` with `signature_state_conflict` while a signer is
+// signing.
+//
+//	POST /v3/session/{sessionId}/signatures/{nodeId}/void/
+func (r *SessionsSignaturesService) Void(ctx context.Context, sessionID string, nodeID string, opts ...option.RequestOption) (*SessionsSignaturesVoidResponse, error) {
+	res := new(SessionsSignaturesVoidResponse)
+	if _, err := r.client.do(ctx, &apiRequest{method: http.MethodPost, path: "/v3/session/{sessionId}/signatures/{nodeId}/void/", pathParams: []string{"sessionId", sessionID, "nodeId", nodeID}}, res, opts); err != nil {
 		return nil, err
 	}
 	return res, nil
@@ -2916,7 +2960,8 @@ type SessionsCreateParams struct {
 	// of Create session, including the 20-day limit); if that call sends `sign`,
 	// its documents, fields and values must be identical to the first ones, and
 	// anything different returns `400` with `{"sign":
-	// "signature_document_changed"}`. See [E-signature
+	// "signature_document_changed"}`. For several signers, see
+	// [Co-signers](/sessions-api/create-session#co-signers). See [E-signature
 	// documents](/sessions-api/create-session#e-signature-documents).
 	Sign Opt[SessionsCreateParamsSign] `json:"sign"`
 
@@ -3315,7 +3360,8 @@ const (
 // paragraph of Create session, including the 20-day limit); if that call sends
 // `sign`, its documents, fields and values must be identical to the first ones,
 // and anything different returns `400` with `{"sign":
-// "signature_document_changed"}`. See [E-signature
+// "signature_document_changed"}`. For several signers, see
+// [Co-signers](/sessions-api/create-session#co-signers). See [E-signature
 // documents](/sessions-api/create-session#e-signature-documents).
 type SessionsCreateParamsSign struct {
 	Documents Opt[[]SessionSignDocument] `json:"documents"`
@@ -3326,6 +3372,29 @@ type SessionsCreateParamsSign struct {
 	// `field_value_missing` for a required field without its value, and
 	// `field_value_invalid` for a value that fails its field's validation.
 	FieldValues Opt[map[string]any] `json:"field_values"`
+
+	// Several people co-sign the same PDF at the Simple level, each from their own
+	// link (`signers[].signing_url` in the response). For a User Verification
+	// workflow with exactly one Simple E-signature step signed by
+	// `verified_person`, or whose step sets `signature_signer_mode` to `multiple`.
+	// Refused with `signature_signers_required`, `signature_signers_need_one_step`,
+	// `signature_multiple_signers_requires_simple`,
+	// `signature_signers_not_supported` (a business session),
+	// `signature_signer_role_unknown` or `signature_field_role_unknown`. Pricing is
+	// unchanged: $0.10 per signed session.
+	Signers Opt[[]SessionSignSigner] `json:"signers"`
+
+	// Overrides the step's `signature_send_invite_email` for this session. With it,
+	// Didit emails the first signer (sequential) or every signer (parallel) when
+	// the session is created.
+	SendEmail Opt[bool] `json:"send_email"`
+
+	// Up to 5 addresses that receive the completed PDF and the evidence, added to
+	// the step's `signature_completed_bcc`.
+	BccCompleted Opt[[]string] `json:"bcc_completed"`
+
+	// The invitation text.
+	Message Opt[SessionsCreateParamsSignMessage] `json:"message"`
 }
 
 // MarshalJSON encodes the fields that are set.
@@ -3351,7 +3420,7 @@ type SessionSignDocument struct {
 	// `reason`. Required.
 	ContentBase64 string `json:"content_base64"`
 
-	// Optional fields to place on this document, up to 200. Pages and positions
+	// Optional fields to place on this document, up to 100. Pages and positions
 	// refer to the PDF, or to the converted PDF for a Word file. Without fields,
 	// the signer reads the document and agrees to it.
 	Fields Opt[[]SignatureField] `json:"fields"`
@@ -3366,7 +3435,7 @@ func (r SessionSignDocument) MarshalJSON() ([]byte, error) {
 // it, how, and where. Give either a position (`page`, `x`, `y`, `width` and
 // `height`) or an `anchor`. Positions are fractions of the page as it's
 // displayed, from its top-left corner, rounded to 4 decimals, and the field
-// must fit inside the page. A document takes up to 200 fields and one signer up
+// must fit inside the page. A document takes up to 100 fields and one signer up
 // to 500, and every role with fields on a document needs a `signature` or
 // `initials` field there. See [Fields on the
 // document](/core-technology/electronic-signature/overview#fields-on-the-document).
@@ -3376,19 +3445,19 @@ type SignatureField struct {
 	Key string `json:"key"`
 
 	// What the field holds. The signer applies their adopted `signature` and
-	// `initials`, types `text`, ticks a `checkbox`, and types an `email` when the
-	// session has no verified email. Didit fills `full_name` (the verified name),
-	// `date_signed` (the date of signing, in the signer's time zone), `data` (from
-	// `prefill`) and a verified `email`, and shows them read-only. There is no date
-	// picker type: use `text`. After an Advanced (AES) signing fails and goes back
-	// to review, the `date_signed` fields are cleared (`value` and `filled_at` are
-	// `null`) and Didit fills them again when the signer confirms the new code.
-	// Required.
+	// `initials`, types `text`, picks a `date`, ticks a `checkbox`, and types an
+	// `email` when the session has no verified email. Didit fills `full_name` (the
+	// verified name), `date_signed` (the date of signing, in the signer's time
+	// zone), `data` (from `prefill`) and a verified `email`, and shows them
+	// read-only. After an Advanced (AES) signing fails and goes back to review, the
+	// `date_signed` fields are cleared (`value` and `filled_at` are `null`) and
+	// Didit fills them again when the signer confirms the new code. Required.
 	Type SignatureFieldType `json:"type"`
 
-	// Who fills the field, with the `signature_signer` values. A step fills and
-	// stamps only the fields of its own signer. Defaults to the step's signer.
-	Role Opt[SignatureFieldRole] `json:"role"`
+	// Who fills this field: a built-in role (`verified_person`,
+	// `legal_representative`, `key_people`) or a custom co-signer role key
+	// (`^[a-z][a-z0-9_]{0,31}$`). Defaults to the step's signer.
+	Role Opt[string] `json:"role"`
 
 	// Page number, from 1 to the document's page count. For a Word document, a page
 	// of the converted PDF.
@@ -3400,11 +3469,10 @@ type SignatureField struct {
 	// Top edge, as a fraction of the page height.
 	Y Opt[float64] `json:"y"`
 
-	// Width, as a fraction of the page width. A signature is at least `0.12` wide.
+	// Width, as a fraction of the page width. At least `0.005`.
 	Width Opt[float64] `json:"width"`
 
-	// Height, as a fraction of the page height. A signature is at least `0.035`
-	// high.
+	// Height, as a fraction of the page height. At least `0.005`.
 	Height Opt[float64]              `json:"height"`
 	Anchor Opt[SignatureFieldAnchor] `json:"anchor"`
 
@@ -3431,10 +3499,11 @@ type SignatureField struct {
 	// `sign.field_values`). Required for `data`. `full_name` always uses
 	// `identity.full_name` and `email` uses `contact.email`. The values of `data`,
 	// `full_name` and verified `email` fields are fixed when the signer starts
-	// signing.
+	// signing. A `text` field takes `session.vendor_data`, `metadata.<key>` or
+	// `api.<key>`.
 	Prefill Opt[string] `json:"prefill"`
 
-	// `text` and `email` only: the signer can change a pre-filled value.
+	// `text` fields only: lets the signer edit a pre-filled value. Default `false`.
 	EditableWhenPrefilled Opt[bool] `json:"editable_when_prefilled"`
 
 	// `checkbox` only: the box starts ticked.
@@ -3442,6 +3511,10 @@ type SignatureField struct {
 
 	// `date_signed` only.
 	DateFormat Opt[SignatureFieldDateFormat] `json:"date_format"`
+
+	// `text` only: the value the field starts with when its `prefill` source has
+	// none.
+	DefaultValue Opt[string] `json:"default_value"`
 }
 
 // MarshalJSON encodes the fields that are set.
@@ -3450,14 +3523,13 @@ func (r SignatureField) MarshalJSON() ([]byte, error) {
 }
 
 // SignatureFieldType: What the field holds. The signer applies their adopted
-// `signature` and `initials`, types `text`, ticks a `checkbox`, and types an
-// `email` when the session has no verified email. Didit fills `full_name` (the
-// verified name), `date_signed` (the date of signing, in the signer's time
-// zone), `data` (from `prefill`) and a verified `email`, and shows them
-// read-only. There is no date picker type: use `text`. After an Advanced (AES)
-// signing fails and goes back to review, the `date_signed` fields are cleared
-// (`value` and `filled_at` are `null`) and Didit fills them again when the
-// signer confirms the new code.
+// `signature` and `initials`, types `text`, picks a `date`, ticks a `checkbox`,
+// and types an `email` when the session has no verified email. Didit fills
+// `full_name` (the verified name), `date_signed` (the date of signing, in the
+// signer's time zone), `data` (from `prefill`) and a verified `email`, and
+// shows them read-only. After an Advanced (AES) signing fails and goes back to
+// review, the `date_signed` fields are cleared (`value` and `filled_at` are
+// `null`) and Didit fills them again when the signer confirms the new code.
 //
 // SignatureFieldType is a string with known values below. The set is open:
 // other values may appear and never cause an error.
@@ -3470,24 +3542,10 @@ const (
 	SignatureFieldTypeFullName   SignatureFieldType = "full_name"
 	SignatureFieldTypeDateSigned SignatureFieldType = "date_signed"
 	SignatureFieldTypeText       SignatureFieldType = "text"
+	SignatureFieldTypeDate       SignatureFieldType = "date"
 	SignatureFieldTypeCheckbox   SignatureFieldType = "checkbox"
 	SignatureFieldTypeEmail      SignatureFieldType = "email"
 	SignatureFieldTypeData       SignatureFieldType = "data"
-)
-
-// SignatureFieldRole: Who fills the field, with the `signature_signer` values.
-// A step fills and stamps only the fields of its own signer. Defaults to the
-// step's signer.
-//
-// SignatureFieldRole is a string with known values below. The set is open:
-// other values may appear and never cause an error.
-type SignatureFieldRole string
-
-// Known values of SignatureFieldRole.
-const (
-	SignatureFieldRoleVerifiedPerson      SignatureFieldRole = "verified_person"
-	SignatureFieldRoleLegalRepresentative SignatureFieldRole = "legal_representative"
-	SignatureFieldRoleKeyPeople           SignatureFieldRole = "key_people"
 )
 
 // SignatureFieldAnchor: Places a field by a piece of text in the document
@@ -3536,7 +3594,8 @@ const (
 )
 
 // SignatureFieldValidation: Rules for a `text` field's value. The console
-// preview, the signing flow and the API apply the same rules.
+// preview, the signing flow and the API apply the same rules. For `date`
+// fields, validates `date_format`, `min`, and `max`.
 type SignatureFieldValidation struct {
 	// `letters`: letters in any script, spaces, hyphens and apostrophes. `number`:
 	// digits with an optional decimal separator. `pattern`: the value must match
@@ -3553,6 +3612,15 @@ type SignatureFieldValidation struct {
 
 	// Shown to the signer instead of the default error.
 	Message Opt[string] `json:"message"`
+
+	// For `date` fields, the display and entry format.
+	DateFormat Opt[SignatureFieldValidationDateFormat] `json:"date_format"`
+
+	// For `date` fields, the earliest allowed date (`YYYY-MM-DD`).
+	Min Opt[string] `json:"min"`
+
+	// For `date` fields, the latest allowed date (`YYYY-MM-DD`).
+	Max Opt[string] `json:"max"`
 }
 
 // MarshalJSON encodes the fields that are set.
@@ -3577,6 +3645,20 @@ const (
 	SignatureFieldValidationKindPattern SignatureFieldValidationKind = "pattern"
 )
 
+// SignatureFieldValidationDateFormat: For `date` fields, the display and entry
+// format.
+//
+// SignatureFieldValidationDateFormat is a string with known values below. The
+// set is open: other values may appear and never cause an error.
+type SignatureFieldValidationDateFormat string
+
+// Known values of SignatureFieldValidationDateFormat.
+const (
+	SignatureFieldValidationDateFormatYyyyMmDd SignatureFieldValidationDateFormat = "YYYY-MM-DD"
+	SignatureFieldValidationDateFormatDdMmYyyy SignatureFieldValidationDateFormat = "DD/MM/YYYY"
+	SignatureFieldValidationDateFormatMmDdYyyy SignatureFieldValidationDateFormat = "MM/DD/YYYY"
+)
+
 // SignatureFieldDateFormat: `date_signed` only.
 //
 // SignatureFieldDateFormat is a string with known values below. The set is
@@ -3590,6 +3672,45 @@ const (
 	SignatureFieldDateFormatYyyyMmDd  SignatureFieldDateFormat = "YYYY-MM-DD"
 	SignatureFieldDateFormatDMmmmYyyy SignatureFieldDateFormat = "D MMMM YYYY"
 )
+
+// SessionSignSigner: One person who co-signs the same PDF. See
+// [Co-signing](/core-technology/electronic-signature/overview#co-signing-one-pdf-with-several-signers).
+type SessionSignSigner struct {
+	// The signer's role key, unique in the request. Never `verified_person`,
+	// `legal_representative` or `key_people`. A field whose `role` is this key is
+	// filled by this signer only. When the step declares roles in
+	// `signature_signer_roles`, it must be one of them
+	// (`signature_signer_role_unknown` otherwise). Required.
+	Role string `json:"role"`
+
+	// The name Didit shows for the signer. The evidence says the sender gave it and
+	// Didit did not verify it; the signer can type a different one. Required.
+	Name string `json:"name"`
+
+	// Where Didit sends the invitation and, while the step emails the signed copy,
+	// the completed PDF. Required.
+	Email string `json:"email"`
+
+	// Optional place in the signing order, from 1. Used when the step's
+	// `signature_signer_order` is `sequential`.
+	Order Opt[int64] `json:"order"`
+}
+
+// MarshalJSON encodes the fields that are set.
+func (r SessionSignSigner) MarshalJSON() ([]byte, error) {
+	return marshalParams(r)
+}
+
+// SessionsCreateParamsSignMessage: The invitation text.
+type SessionsCreateParamsSignMessage struct {
+	Subject Opt[string] `json:"subject"`
+	Body    Opt[string] `json:"body"`
+}
+
+// MarshalJSON encodes the fields that are set.
+func (r SessionsCreateParamsSignMessage) MarshalJSON() ([]byte, error) {
+	return marshalParams(r)
+}
 
 // SessionsCreateParamsBiometricConsent: Explicit biometric consent you already
 // collected from the person. It satisfies the requirement, so the verification
@@ -3682,6 +3803,10 @@ type SessionsCreateResponse struct {
 	// version even if the workflow is republished later.
 	WorkflowVersion int64 `json:"workflow_version"`
 
+	// Co-signers of the session, one per signer, each with their own `signing_url`.
+	// Present when the session co-signs a PDF.
+	Signers []SignatureSigner `json:"signers"`
+
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
 	JSON ResponseJSON `json:"-"`
@@ -3718,6 +3843,44 @@ const (
 	SessionsCreateResponseStatusResubmitted  SessionsCreateResponseStatus = "Resubmitted"
 	SessionsCreateResponseStatusAwaitingUser SessionsCreateResponseStatus = "Awaiting User"
 )
+
+// SignatureSigner: One co-signer of an E-signature step, as `POST /v3/session/`
+// returns it.
+type SignatureSigner struct {
+	// The signer's signature id. Use it as `signer_id` to resend the invitation,
+	// and as `signature_id` for evidence and validation.
+	ID     string `json:"id"`
+	NodeID string `json:"node_id"`
+	Role   string `json:"role"`
+	Label  string `json:"label"`
+	Name   string `json:"name"`
+	Email  string `json:"email"`
+
+	// 1-based place in the signing order.
+	Order int64 `json:"order"`
+
+	// Where the signer is in the step, as in `signatures[].status`.
+	Status     string    `json:"status"`
+	SignedAt   time.Time `json:"signed_at"`
+	DeclinedAt time.Time `json:"declined_at"`
+	VoidedAt   time.Time `json:"voided_at"`
+
+	// Set only for an invitation email that was accepted for delivery.
+	InviteSentAt time.Time `json:"invite_sent_at"`
+
+	// The session link with `?signer={token}`. This signer's link only. Not
+	// returned to an API key without **Sessions** write access.
+	SigningURL string `json:"signing_url"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes SignatureSigner leniently.
+func (r *SignatureSigner) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
 
 // SessionsCreateKYBPartyDraftParams holds the parameters of
 // Client.Sessions.CreateKYBPartyDraft.
@@ -9543,6 +9706,33 @@ type SignatureResult struct {
 	Place                  string                                `json:"place"`
 	PlaceUnavailableReason SignatureResultPlaceUnavailableReason `json:"place_unavailable_reason"`
 
+	// Co-signing: the signer's role key.
+	SignerRole string `json:"signer_role"`
+
+	// Co-signing: the signer's 1-based place in the order.
+	SignerOrder int64 `json:"signer_order"`
+
+	// `multiple` when several people co-sign.
+	SignerMode SignatureResultSignerMode `json:"signer_mode"`
+
+	// Co-signing order (`sequential` or `parallel`) when `signer_mode` is
+	// `multiple`, otherwise `null`.
+	SignerOrderMode SignatureResultSignerOrderMode `json:"signer_order_mode"`
+
+	// Every co-signer of the step in signing order. Empty for single-signer steps.
+	Signers []SignatureResultSigners `json:"signers"`
+
+	// `true` when every other signer has signed.
+	IsFinalSigner       bool `json:"is_final_signer"`
+	AllSignersCompleted bool `json:"all_signers_completed"`
+
+	// The signature that completed the request.
+	FinalSignatureID string    `json:"final_signature_id"`
+	VoidedAt         time.Time `json:"voided_at"`
+
+	// A team member's email, or `api`.
+	VoidedBy string `json:"voided_by"`
+
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
 	JSON ResponseJSON `json:"-"`
@@ -9568,6 +9758,7 @@ const (
 	SignatureResultStatusSigning  SignatureResultStatus = "signing"
 	SignatureResultStatusSigned   SignatureResultStatus = "signed"
 	SignatureResultStatusDeclined SignatureResultStatus = "declined"
+	SignatureResultStatusVoided   SignatureResultStatus = "voided"
 )
 
 // SignatureResultVerdict: The step's outcome. A warning sets it through its
@@ -9632,6 +9823,10 @@ type SignatureResultSigner struct {
 	// The KYC session that verified the signer.
 	IdentitySessionID string `json:"identity_session_id"`
 
+	// How the signer's name was supplied: `verified_id`, `declared` (typed by the
+	// signer), or `sender` (given by the sender on a co-signing request).
+	NameSource SignatureResultSignerNameSource `json:"name_source"`
+
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
 	JSON ResponseJSON `json:"-"`
@@ -9650,6 +9845,21 @@ type SignatureResultSignerCapacity string
 const (
 	SignatureResultSignerCapacitySelf    SignatureResultSignerCapacity = "self"
 	SignatureResultSignerCapacityCompany SignatureResultSignerCapacity = "company"
+)
+
+// SignatureResultSignerNameSource: How the signer's name was supplied:
+// `verified_id`, `declared` (typed by the signer), or `sender` (given by the
+// sender on a co-signing request).
+//
+// SignatureResultSignerNameSource is a string with known values below. The set
+// is open: other values may appear and never cause an error.
+type SignatureResultSignerNameSource string
+
+// Known values of SignatureResultSignerNameSource.
+const (
+	SignatureResultSignerNameSourceVerifiedID SignatureResultSignerNameSource = "verified_id"
+	SignatureResultSignerNameSourceDeclared   SignatureResultSignerNameSource = "declared"
+	SignatureResultSignerNameSourceSender     SignatureResultSignerNameSource = "sender"
 )
 
 // SignatureResultIdentityUsed: The verified identity the signature relies on.
@@ -9930,10 +10140,13 @@ const (
 // [Fields](/core-technology/electronic-signature/report-electronic-signature#fields).
 type SignatureFieldResult struct {
 	// The field's key, as used in `sign.field_values`.
-	Key   string                   `json:"key"`
-	Type  SignatureFieldResultType `json:"type"`
-	Role  SignatureFieldResultRole `json:"role"`
-	Label string                   `json:"label"`
+	Key  string                   `json:"key"`
+	Type SignatureFieldResultType `json:"type"`
+
+	// The signer role that filled the field: a built-in role (`verified_person`,
+	// `legal_representative`, `key_people`) or a custom co-signer role key.
+	Role  string `json:"role"`
+	Label string `json:"label"`
 
 	// Page number, from 1. For a Word document, a page of the converted PDF.
 	Page int64 `json:"page"`
@@ -9953,7 +10166,7 @@ type SignatureFieldResult struct {
 
 	// A string for `text`, `email`, `full_name`, `date_signed` and `data`, a
 	// boolean for a `checkbox`, and `true` for an applied signature or initials.
-	// `null` when empty.
+	// `null` when empty, a `YYYY-MM-DD` string for a `date` field.
 	Value any `json:"value"`
 
 	// The value as stamped on the page: dates in the field's `date_format`, `Yes`
@@ -9979,6 +10192,10 @@ type SignatureFieldResult struct {
 	// `signature_field_data_missing_action` let the signer sign anyway.
 	ValueUnavailableReason SignatureFieldResultValueUnavailableReason `json:"value_unavailable_reason"`
 
+	// For `text` fields, the value Didit pre-filled when the attempt started
+	// (`null` when nothing pre-filled it).
+	PrefilledValue string `json:"prefilled_value"`
+
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
 	JSON ResponseJSON `json:"-"`
@@ -10003,17 +10220,7 @@ const (
 	SignatureFieldResultTypeCheckbox   SignatureFieldResultType = "checkbox"
 	SignatureFieldResultTypeEmail      SignatureFieldResultType = "email"
 	SignatureFieldResultTypeData       SignatureFieldResultType = "data"
-)
-
-// SignatureFieldResultRole is a string with known values below. The set is
-// open: other values may appear and never cause an error.
-type SignatureFieldResultRole string
-
-// Known values of SignatureFieldResultRole.
-const (
-	SignatureFieldResultRoleVerifiedPerson      SignatureFieldResultRole = "verified_person"
-	SignatureFieldResultRoleLegalRepresentative SignatureFieldResultRole = "legal_representative"
-	SignatureFieldResultRoleKeyPeople           SignatureFieldResultRole = "key_people"
+	SignatureFieldResultTypeDate       SignatureFieldResultType = "date"
 )
 
 // SignatureFieldResultValueSource: Where the value came from: `signer` (typed,
@@ -10132,6 +10339,7 @@ const (
 	SignatureResultWarningsCodeSignatureIdentityNotVerified SignatureResultWarningsCode = "SIGNATURE_IDENTITY_NOT_VERIFIED"
 	SignatureResultWarningsCodeSignatureDocumentChanged     SignatureResultWarningsCode = "SIGNATURE_DOCUMENT_CHANGED"
 	SignatureResultWarningsCodeSignatureFieldDataMissing    SignatureResultWarningsCode = "SIGNATURE_FIELD_DATA_MISSING"
+	SignatureResultWarningsCodeSignatureVoided              SignatureResultWarningsCode = "SIGNATURE_VOIDED"
 )
 
 // SignatureResultValidation: The last cryptographic check of the signed
@@ -10363,6 +10571,71 @@ type SignatureResultPlaceUnavailableReason string
 // Known values of SignatureResultPlaceUnavailableReason.
 const (
 	SignatureResultPlaceUnavailableReasonNotCollected SignatureResultPlaceUnavailableReason = "not_collected"
+)
+
+// SignatureResultSignerMode: `multiple` when several people co-sign.
+//
+// SignatureResultSignerMode is a string with known values below. The set is
+// open: other values may appear and never cause an error.
+type SignatureResultSignerMode string
+
+// Known values of SignatureResultSignerMode.
+const (
+	SignatureResultSignerModeSingle   SignatureResultSignerMode = "single"
+	SignatureResultSignerModeMultiple SignatureResultSignerMode = "multiple"
+)
+
+// SignatureResultSignerOrderMode: Co-signing order (`sequential` or `parallel`)
+// when `signer_mode` is `multiple`, otherwise `null`.
+//
+// SignatureResultSignerOrderMode is a string with known values below. The set
+// is open: other values may appear and never cause an error.
+type SignatureResultSignerOrderMode string
+
+// Known values of SignatureResultSignerOrderMode.
+const (
+	SignatureResultSignerOrderModeSequential SignatureResultSignerOrderMode = "sequential"
+	SignatureResultSignerOrderModeParallel   SignatureResultSignerOrderMode = "parallel"
+)
+
+// SignatureResultSigners is a response object.
+type SignatureResultSigners struct {
+	ID           string                       `json:"id"`
+	Role         string                       `json:"role"`
+	Label        string                       `json:"label"`
+	Order        int64                        `json:"order"`
+	Name         string                       `json:"name"`
+	Email        string                       `json:"email"`
+	Status       SignatureResultSignersStatus `json:"status"`
+	SigningURL   string                       `json:"signing_url"`
+	SignedAt     time.Time                    `json:"signed_at"`
+	DeclinedAt   time.Time                    `json:"declined_at"`
+	VoidedAt     time.Time                    `json:"voided_at"`
+	InviteSentAt time.Time                    `json:"invite_sent_at"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes SignatureResultSigners leniently.
+func (r *SignatureResultSigners) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// SignatureResultSignersStatus is a string with known values below. The set is
+// open: other values may appear and never cause an error.
+type SignatureResultSignersStatus string
+
+// Known values of SignatureResultSignersStatus.
+const (
+	SignatureResultSignersStatusIntro    SignatureResultSignersStatus = "intro"
+	SignatureResultSignersStatusReview   SignatureResultSignersStatus = "review"
+	SignatureResultSignersStatusCode     SignatureResultSignersStatus = "code"
+	SignatureResultSignersStatusSigning  SignatureResultSignersStatus = "signing"
+	SignatureResultSignersStatusSigned   SignatureResultSignersStatus = "signed"
+	SignatureResultSignersStatusDeclined SignatureResultSignersStatus = "declined"
+	SignatureResultSignersStatusVoided   SignatureResultSignersStatus = "voided"
 )
 
 // SessionDecisionIPAnalyses is a response object.
@@ -19880,6 +20153,20 @@ func (r SessionsSignaturesDownloadEvidenceParams) MarshalJSON() ([]byte, error) 
 	return marshalParams(r)
 }
 
+// SessionsSignaturesResendResponse is a response object.
+type SessionsSignaturesResendResponse struct {
+	Signatures []SignatureResult `json:"signatures"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes SessionsSignaturesResendResponse leniently.
+func (r *SessionsSignaturesResendResponse) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
 // SessionsSignaturesValidateParams holds the parameters of
 // Client.Sessions.Signatures.Validate.
 type SessionsSignaturesValidateParams struct {
@@ -19903,6 +20190,20 @@ type SessionsSignaturesValidateResponse struct {
 
 // UnmarshalJSON decodes SessionsSignaturesValidateResponse leniently.
 func (r *SessionsSignaturesValidateResponse) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// SessionsSignaturesVoidResponse is a response object.
+type SessionsSignaturesVoidResponse struct {
+	Signatures []SignatureResult `json:"signatures"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes SessionsSignaturesVoidResponse leniently.
+func (r *SessionsSignaturesVoidResponse) UnmarshalJSON(data []byte) error {
 	return unmarshalResponse(data, r, &r.JSON)
 }
 
