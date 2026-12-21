@@ -226,7 +226,12 @@ type SimpleWorkflowFeature struct {
 	// (`DECLINE`, `REVIEW` or `NO_ACTION`, default `NO_ACTION`) is the verdict when
 	// the quality gate finds the document cut off by the frame on the final capture
 	// attempt, as `image_too_blurry_action` is for blur; digital documents are
-	// exempt. Earlier attempts ask the user to retake the photo. For
+	// exempt. Earlier attempts ask the user to retake the photo. For `OCR`, each
+	// `documents_allowed.<ISO3>.<document type>` entry can set `sides` to `1`
+	// (front only) or `2` (front and back). Without `sides`, a document type
+	// captures every side it has, except passports and a few cards that default to
+	// the front only, such as the Indonesian identity card (e-KTP), whose back
+	// carries no identity data; send `sides: 2` to capture their back as well. For
 	// `DATABASE_VALIDATION`, Brazil's CPF and name check is `bra_cpf_name_check`;
 	// `bra_death_check` is its former id and keeps working where it is already
 	// used. Name only one of the two.
