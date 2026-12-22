@@ -55,19 +55,19 @@ type DatabaseValidationService struct {
 // technical selfie problem (retake), unlike the definitive
 // `BIOMETRIC_NO_MATCH`. The overall `match_type` aggregates the services that
 // compared fields (any full → `full_match`, else any partial → `partial_match`,
-// else `no_match`), except that a rejected fingerprint, a fraud-list hit, a
-// `DECEASED` answer from Brazil's CPF and name check and a deceased flag
-// without compared fields override it whatever another service returned; a
-// rejected selfie makes only its own service `no_match`. `status` is the
-// decision: the results raise warnings, and
-// `no_match_action`/`partial_match_action` decide what each warning does (see
-// `match_type` and `status` in the response). `validation_type` is derived:
-// `two_by_two` when two or more distinct services produced a full match (on the
-// identification number, on full name + date of birth together, or on the
-// address without contradictions), else `one_by_one`. A screening is not
-// identity evidence: `match_type`, `validation_type` (which can also be
-// `not_enabled`) and `match_score` count `mex_sat_taxpayer_lists` only when it
-// is the only service named, as those response fields describe.
+// else `no_match`), except that a rejected fingerprint or selfie, a fraud-list
+// hit, a `DECEASED` answer from Brazil's CPF and name check and a deceased flag
+// without compared fields override it whatever another service returned (when
+// the others add up to `partial_match`, that warning is still raised and the
+// stricter action applies). `status` is the decision: the results raise
+// warnings, and `no_match_action`/`partial_match_action` decide what each
+// warning does (see `match_type` and `status` in the response).
+// `validation_type` is derived: `two_by_two` when two or more distinct services
+// produced a full match (on the identification number, on full name + date of
+// birth together, or on the address without contradictions), else `one_by_one`.
+// A screening is not identity evidence: `match_type`, `validation_type` (which
+// can also be `not_enabled`) and `match_score` count `mex_sat_taxpayer_lists`
+// only when it is the only service named, as those response fields describe.
 //
 // **Persistence.** `save_api_request` defaults to **true**: the result is
 // stored as a session (`request_id` works with `GET
@@ -492,10 +492,13 @@ type DatabaseValidationValidateParams struct {
 	// number but returned a different name), `NO_ACTION` sends it to review
 	// instead; otherwise `NO_ACTION` records the warning without changing the
 	// status. A name so different that the aggregate `match_type` is `no_match`
-	// raises the no-match warning instead, which follows `no_match_action`. The
-	// final status still follows every other warning in the response (an
-	// inconclusive or unavailable service can send it to `In Review`). `DECLINE`
-	// still declines.
+	// raises the no-match warning instead, which follows `no_match_action`. When
+	// the services' own comparisons matched and another result floors the aggregate
+	// to `no_match` (a rejected fingerprint or selfie, a deceased holder), the name
+	// mismatch keeps its partial-match warning: both warnings are raised and the
+	// stricter action applies. The final status still follows every other warning
+	// in the response (an inconclusive or unavailable service can send it to `In
+	// Review`). `DECLINE` still declines.
 	PartialMatchAction Opt[DatabaseValidationValidateParamsPartialMatchAction] `json:"partial_match_action"`
 
 	// What a `no_match` does to `database_validation.status`. Defaults to
@@ -577,9 +580,13 @@ const (
 // a different name), `NO_ACTION` sends it to review instead; otherwise
 // `NO_ACTION` records the warning without changing the status. A name so
 // different that the aggregate `match_type` is `no_match` raises the no-match
-// warning instead, which follows `no_match_action`. The final status still
-// follows every other warning in the response (an inconclusive or unavailable
-// service can send it to `In Review`). `DECLINE` still declines.
+// warning instead, which follows `no_match_action`. When the services' own
+// comparisons matched and another result floors the aggregate to `no_match` (a
+// rejected fingerprint or selfie, a deceased holder), the name mismatch keeps
+// its partial-match warning: both warnings are raised and the stricter action
+// applies. The final status still follows every other warning in the response
+// (an inconclusive or unavailable service can send it to `In Review`).
+// `DECLINE` still declines.
 //
 // DatabaseValidationValidateParamsPartialMatchAction is a string with known
 // values below. The set is open: other values may appear and never cause an
@@ -649,17 +656,19 @@ type DatabaseValidationValidateResponseDatabaseValidation struct {
 	// for example) is inconclusive while another service matched - or when the
 	// partial-match warning carries a name mismatch from a registry that returns
 	// the holder's own name (`per_dni` or `bra_cpf` confirmed the identification
-	// number but returned a different name; when the aggregate `match_type` is
-	// `no_match`, the no-match warning and `no_match_action` apply instead). A
-	// service whose first source found no match and whose second source then did
-	// not answer is such a check: it ends `REGISTRY_UNAVAILABLE`, raises no
-	// no-match warning and is not declined by `no_match_action`, so as the only
-	// selected service it puts the request `In Review`. `Approved` otherwise,
-	// including a request in which no service compared a field and no warning
-	// applies (an outcome-only screening with no hit) and a lone
-	// `DOCUMENT_NOT_FOUND` sent with `no_match_action: NO_ACTION`. A request that
-	// selected several services can be `Approved` on one service's match while
-	// another was unavailable, so check `warnings`, `errors` and each
+	// number but returned a different name; when the name is so different that the
+	// aggregate `match_type` is `no_match`, the no-match warning and
+	// `no_match_action` apply instead, unless only a rejected fingerprint or
+	// selfie, or a deceased holder, made it `no_match`: then both warnings are
+	// raised and the stricter action applies). A service whose first source found
+	// no match and whose second source then did not answer is such a check: it ends
+	// `REGISTRY_UNAVAILABLE`, raises no no-match warning and is not declined by
+	// `no_match_action`, so as the only selected service it puts the request `In
+	// Review`. `Approved` otherwise, including a request in which no service
+	// compared a field and no warning applies (an outcome-only screening with no
+	// hit) and a lone `DOCUMENT_NOT_FOUND` sent with `no_match_action: NO_ACTION`.
+	// A request that selected several services can be `Approved` on one service's
+	// match while another was unavailable, so check `warnings`, `errors` and each
 	// `outcome_code` too.
 	Status DatabaseValidationValidateResponseDatabaseValidationStatus `json:"status"`
 
@@ -683,17 +692,22 @@ type DatabaseValidationValidateResponseDatabaseValidation struct {
 	// Overall comparison result across the services that compared fields: any
 	// `full_match` → `full_match`; else any `partial_match` → `partial_match`; else
 	// `no_match`. Four results override the aggregate whatever another service
-	// returned: a rejected fingerprint comparison floors it to `no_match`, a
-	// fraud-list hit from the South Africa fraud screening floors it to
-	// `partial_match`, a `DECEASED` answer from Brazil's CPF and name check
-	// (`bra_cpf_name_check`, formerly `bra_death_check`) floors it to `no_match`
-	// however well the submitted data matches the record, and a deceased flag that
-	// carries no compared fields floors it to `no_match` (any other `DECEASED`
-	// answer that does compare fields keeps its own comparison, and a deceased flag
-	// alone leaves `match_type` `null`). A rejected selfie (`validation.biometric:
-	// no_match`) is a per-service rule: it makes that service's comparison
-	// `no_match`, and another service's full match can still make the request
-	// `full_match`. A service that compared nothing (an `INCONCLUSIVE` answer, an
+	// returned: a rejected fingerprint or selfie comparison (`BIOMETRIC_NO_MATCH`,
+	// or `validation.biometric: no_match`) floors it to `no_match`, a fraud-list
+	// hit from the South Africa fraud screening floors it to `partial_match`, a
+	// `DECEASED` answer from Brazil's CPF and name check (`bra_cpf_name_check`,
+	// formerly `bra_death_check`) floors it to `no_match` however well the
+	// submitted data matches the record, and a deceased flag that carries no
+	// compared fields floors it to `no_match` (any other `DECEASED` answer that
+	// does compare fields keeps its own comparison, and a deceased flag alone
+	// leaves `match_type` `null`). An override adds its result and removes no
+	// warning the request would otherwise have raised: when the other services'
+	// comparisons add up to `partial_match` (added up as `match_type` is, so a
+	// service that matched in full still outvotes another's partial match), the
+	// partial-match warning is raised beside the no-match one and the stricter of
+	// `partial_match_action` and `no_match_action` applies. A selfie that could not
+	// be used (`BIOMETRIC_IMAGE_UNUSABLE`) is not a rejection and overrides
+	// nothing. A service that compared nothing (an `INCONCLUSIVE` answer, an
 	// outcome-only screening) does not contribute, so `match_type` can be `null`,
 	// or report another service's match while the inconclusive service still sends
 	// the request to review. A service that ends `REGISTRY_UNAVAILABLE` does not
@@ -736,7 +750,11 @@ type DatabaseValidationValidateResponseDatabaseValidation struct {
 	// full match can still carry warnings: the partial-match warning when `per_dni`
 	// or `bra_cpf` confirmed the number under another holder's name while another
 	// service matched in full, or a warning about another service's
-	// superseded-document or unconfirmed answer.
+	// superseded-document or unconfirmed answer. A `no_match` can carry both match
+	// warnings: when a rejected fingerprint or selfie, or a deceased holder,
+	// overrides the aggregate to `no_match`, the partial-match warning the other
+	// comparisons would have raised is kept beside the no-match one, and the
+	// stricter action applies.
 	Warnings []DatabaseValidationValidateResponseDatabaseValidationWarnings `json:"warnings"`
 
 	// Present when a selected service returned no result while another one did, so
@@ -808,17 +826,19 @@ func (r *DatabaseValidationValidateResponseDatabaseValidation) UnmarshalJSON(dat
 // for example) is inconclusive while another service matched - or when the
 // partial-match warning carries a name mismatch from a registry that returns
 // the holder's own name (`per_dni` or `bra_cpf` confirmed the identification
-// number but returned a different name; when the aggregate `match_type` is
-// `no_match`, the no-match warning and `no_match_action` apply instead). A
-// service whose first source found no match and whose second source then did
-// not answer is such a check: it ends `REGISTRY_UNAVAILABLE`, raises no
-// no-match warning and is not declined by `no_match_action`, so as the only
-// selected service it puts the request `In Review`. `Approved` otherwise,
-// including a request in which no service compared a field and no warning
-// applies (an outcome-only screening with no hit) and a lone
-// `DOCUMENT_NOT_FOUND` sent with `no_match_action: NO_ACTION`. A request that
-// selected several services can be `Approved` on one service's match while
-// another was unavailable, so check `warnings`, `errors` and each
+// number but returned a different name; when the name is so different that the
+// aggregate `match_type` is `no_match`, the no-match warning and
+// `no_match_action` apply instead, unless only a rejected fingerprint or
+// selfie, or a deceased holder, made it `no_match`: then both warnings are
+// raised and the stricter action applies). A service whose first source found
+// no match and whose second source then did not answer is such a check: it ends
+// `REGISTRY_UNAVAILABLE`, raises no no-match warning and is not declined by
+// `no_match_action`, so as the only selected service it puts the request `In
+// Review`. `Approved` otherwise, including a request in which no service
+// compared a field and no warning applies (an outcome-only screening with no
+// hit) and a lone `DOCUMENT_NOT_FOUND` sent with `no_match_action: NO_ACTION`.
+// A request that selected several services can be `Approved` on one service's
+// match while another was unavailable, so check `warnings`, `errors` and each
 // `outcome_code` too.
 //
 // DatabaseValidationValidateResponseDatabaseValidationStatus is a string with
@@ -858,17 +878,22 @@ const (
 // comparison result across the services that compared fields: any `full_match`
 // → `full_match`; else any `partial_match` → `partial_match`; else `no_match`.
 // Four results override the aggregate whatever another service returned: a
-// rejected fingerprint comparison floors it to `no_match`, a fraud-list hit
+// rejected fingerprint or selfie comparison (`BIOMETRIC_NO_MATCH`, or
+// `validation.biometric: no_match`) floors it to `no_match`, a fraud-list hit
 // from the South Africa fraud screening floors it to `partial_match`, a
 // `DECEASED` answer from Brazil's CPF and name check (`bra_cpf_name_check`,
 // formerly `bra_death_check`) floors it to `no_match` however well the
 // submitted data matches the record, and a deceased flag that carries no
 // compared fields floors it to `no_match` (any other `DECEASED` answer that
 // does compare fields keeps its own comparison, and a deceased flag alone
-// leaves `match_type` `null`). A rejected selfie (`validation.biometric:
-// no_match`) is a per-service rule: it makes that service's comparison
-// `no_match`, and another service's full match can still make the request
-// `full_match`. A service that compared nothing (an `INCONCLUSIVE` answer, an
+// leaves `match_type` `null`). An override adds its result and removes no
+// warning the request would otherwise have raised: when the other services'
+// comparisons add up to `partial_match` (added up as `match_type` is, so a
+// service that matched in full still outvotes another's partial match), the
+// partial-match warning is raised beside the no-match one and the stricter of
+// `partial_match_action` and `no_match_action` applies. A selfie that could not
+// be used (`BIOMETRIC_IMAGE_UNUSABLE`) is not a rejection and overrides
+// nothing. A service that compared nothing (an `INCONCLUSIVE` answer, an
 // outcome-only screening) does not contribute, so `match_type` can be `null`,
 // or report another service's match while the inconclusive service still sends
 // the request to review. A service that ends `REGISTRY_UNAVAILABLE` does not
