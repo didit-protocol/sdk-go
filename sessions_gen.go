@@ -167,8 +167,10 @@ func (r *SessionsService) BatchDelete(ctx context.Context, params SessionsBatchD
 // changes. For graph workflows with multiple AML checks, pass `node_id` to
 // target a specific check.
 //
-// Authenticate with your API key (`x-api-key`) or a user authorization header -
-// either must carry the `write:sessions` privilege.
+// Authenticate with your API key (`x-api-key`) or a user authorization header.
+// Both methods require the `write:sessions` privilege. Scoped API keys also
+// need **Decisions write**. **Sessions write** alone or with **Decisions read**
+// returns `403`.
 //
 //	PATCH /v3/session/{sessionId}/bulk-update-aml-hit-status/
 func (r *SessionsService) BulkUpdateAMLHitStatus(ctx context.Context, sessionID string, params SessionsBulkUpdateAMLHitStatusParams, opts ...option.RequestOption) (*SessionsBulkUpdateAMLHitStatusResponse, error) {
@@ -1085,8 +1087,10 @@ func (r *SessionsService) SubmitKYBParties(ctx context.Context, sessionID string
 // workflows with multiple AML checks, pass `node_id` to target a specific
 // check.
 //
-// Authenticate with your API key (`x-api-key`) or a user authorization header -
-// either must carry the `write:sessions` privilege.
+// Authenticate with your API key (`x-api-key`) or a user authorization header.
+// Both methods require the `write:sessions` privilege. Scoped API keys also
+// need **Decisions write**. **Sessions write** alone or with **Decisions read**
+// returns `403`.
 //
 //	PATCH /v3/session/{sessionId}/update-aml-hit-status/
 func (r *SessionsService) UpdateAMLHitStatus(ctx context.Context, sessionID string, params SessionsUpdateAMLHitStatusParams, opts ...option.RequestOption) (*SessionsUpdateAMLHitStatusResponse, error) {
