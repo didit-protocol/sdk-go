@@ -62,9 +62,12 @@ type PassiveLivenessService struct {
 // the call is one-shot: nothing is stored and the face is not enrolled
 // (blocklist/duplicate screening still runs).
 //
-// **Sandbox.** Sandbox API keys skip all processing and billing: after request
-// validation (malformed input still returns `400`), the endpoint returns a
-// static `Approved` mock payload, no session is persisted, and no credits are
+// **Sandbox.** With `save_api_request` set to `true` (default), use
+// `request_id` in `GET /v3/session/{request_id}/decision/`. Didit sends
+// `status.updated` to configured sandbox endpoints. With `false`, there is no
+// session, decision lookup or webhook. Sandbox API keys skip all processing and
+// billing: after request validation (malformed input still returns `400`), the
+// endpoint returns a static `Approved` mock payload and no credits are
 // consumed.
 //
 // **Authentication.** Send your application's API key in the `x-api-key`

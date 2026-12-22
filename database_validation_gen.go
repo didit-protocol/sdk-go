@@ -111,14 +111,17 @@ type DatabaseValidationService struct {
 // compare the services you requested with `services_used` to find every one
 // that returned no result.
 //
-// **Sandbox.** Keys from sandbox applications skip the registry calls and
-// billing and return a static `full_match` response - the sandbox payload
-// always includes `services_used` and `match_score: 100` regardless of how
-// `services` was sent, and its `validations` is the merged field map whatever
-// `save_api_request` says (a request that names `mex_sat_taxpayer_lists` gets
-// the per-service array, as live does), so don't validate the live
-// extended-shape gating, the per-service `validations` array or the 0.0-1.0
-// `match_score` fraction against sandbox responses.
+// **Sandbox.** With `save_api_request` set to `true` (default), use
+// `request_id` in `GET /v3/session/{request_id}/decision/`. Didit sends
+// `status.updated` to configured sandbox endpoints. With `false`, there is no
+// session, decision lookup or webhook. Keys from sandbox applications skip the
+// registry calls and billing and return a static `full_match` response - the
+// sandbox payload always includes `services_used` and `match_score: 100`
+// regardless of how `services` was sent, and its `validations` is the merged
+// field map whatever `save_api_request` says (a request that names
+// `mex_sat_taxpayer_lists` gets the per-service array, as live does), so don't
+// validate the live extended-shape gating, the per-service `validations` array
+// or the 0.0-1.0 `match_score` fraction against sandbox responses.
 //
 // Send the request as `application/json`, or as `multipart/form-data` when
 // uploading a `selfie`.
