@@ -77,10 +77,11 @@ func (r *SessionsService) AddImages(ctx context.Context, sessionID string, param
 // deleted, it disappears from every read endpoint, and previously issued media
 // URLs stop resolving. Webhook deliveries still queued for a deleted session,
 // and their retries, are dropped; webhooks already delivered are not affected.
-// Blocklist entries are **not** removed, credits already consumed are **not**
-// refunded, and the parent User entities are **not** deleted (use `POST
-// /v3/users/delete/` for those); no webhook is emitted for the deletion.
-// Deletion is permanent and irreversible.
+// Blocklist entries are **not** removed, except that `deletion_instruction:
+// privacy_erasure` deletes the face entries made from the deleted sessions.
+// Credits already consumed are **not** refunded, and the parent User entities
+// are **not** deleted (use `POST /v3/users/delete/` for those); no webhook is
+// emitted for the deletion. Deletion is permanent and irreversible.
 //
 // **Selection semantics:**
 //   - With `delete_all: true` you can narrow the selection with the filters of
@@ -326,11 +327,17 @@ func (r *SessionsService) CreateKYBPartyDraft(ctx context.Context, sessionID str
 // stops listing it. Ongoing AML monitoring and KYB registry monitoring started
 // by the deleted verifications stop.
 //
-// **What is not affected:** blocklist entries created from this session (face
-// or document) are **not** removed; manage those with the blocklist endpoints.
-// Share tokens issued for the session are not revoked, but there is nothing
-// left for them to import: an import with one returns `400` with
-// `{"share_token": ["Original session does not exist."]}`. Credits already
+// **What is not affected:** with `operational_session_delete` (the default),
+// blocklist entries created from this session (face or document) are **not**
+// removed; manage those with the blocklist endpoints. With
+// `deletion_instruction: privacy_erasure`, the face entries made from this
+// session (for KYB, from the verifications deleted with it) are deleted from
+// the blocklist and other face lists, and those faces stop matching. Face
+// entries from the person's other sessions, uploaded faces not linked to this
+// session, and all other kinds of entry stay, and the person's blocked status
+// does not change. Share tokens issued for the session are not revoked, but
+// there is nothing left for them to import: an import with one returns `400`
+// with `{"share_token": ["Original session does not exist."]}`. Credits already
 // consumed are **not** refunded. The parent User or Business entity is **not**
 // deleted; use `POST /v3/users/delete/` or `POST /v3/businesses/delete/` for
 // those. If the User's profile portrait came from this session, the portrait is
@@ -2235,9 +2242,10 @@ type SessionsBatchDeleteParams struct {
 	// The class of instruction you are giving. `operational_session_delete` deletes
 	// the session and retains a template only when the policy or
 	// `retain_face_embeddings` says so. `privacy_erasure` purges every retained
-	// biometric template anchored to the session's User before deleting the
-	// session, cannot be overridden by the application policy, and cannot be
-	// combined with `retain_face_embeddings: true` (`400`).
+	// biometric template anchored to the session's User and the face list entries
+	// made from the deleted session before deleting it, cannot be overridden by the
+	// application policy, and cannot be combined with `retain_face_embeddings:
+	// true` (`400`).
 	DeletionInstruction Opt[SessionsBatchDeleteParamsDeletionInstruction] `json:"deletion_instruction"`
 
 	// Your durable reference for this deletion instruction (for example an
@@ -2373,9 +2381,9 @@ func (r SessionsBatchDeleteParams) MarshalJSON() ([]byte, error) {
 // are giving. `operational_session_delete` deletes the session and retains a
 // template only when the policy or `retain_face_embeddings` says so.
 // `privacy_erasure` purges every retained biometric template anchored to the
-// session's User before deleting the session, cannot be overridden by the
-// application policy, and cannot be combined with `retain_face_embeddings:
-// true` (`400`).
+// session's User and the face list entries made from the deleted session before
+// deleting it, cannot be overridden by the application policy, and cannot be
+// combined with `retain_face_embeddings: true` (`400`).
 //
 // SessionsBatchDeleteParamsDeletionInstruction is a string with known values
 // below. The set is open: other values may appear and never cause an error.
@@ -4198,9 +4206,10 @@ type SessionsDeleteParams struct {
 	// The class of instruction you are giving. `operational_session_delete` deletes
 	// the session and retains a template only when the policy or
 	// `retain_face_embeddings` says so. `privacy_erasure` purges every retained
-	// biometric template anchored to the session's User before deleting the
-	// session, cannot be overridden by the application policy, and cannot be
-	// combined with `retain_face_embeddings: true` (`400`).
+	// biometric template anchored to the session's User and the face list entries
+	// made from the deleted session before deleting it, cannot be overridden by the
+	// application policy, and cannot be combined with `retain_face_embeddings:
+	// true` (`400`).
 	DeletionInstruction Opt[SessionsDeleteParamsDeletionInstruction] `json:"deletion_instruction"`
 
 	// Your durable reference for this deletion instruction (for example an
@@ -4218,9 +4227,9 @@ func (r SessionsDeleteParams) MarshalJSON() ([]byte, error) {
 // giving. `operational_session_delete` deletes the session and retains a
 // template only when the policy or `retain_face_embeddings` says so.
 // `privacy_erasure` purges every retained biometric template anchored to the
-// session's User before deleting the session, cannot be overridden by the
-// application policy, and cannot be combined with `retain_face_embeddings:
-// true` (`400`).
+// session's User and the face list entries made from the deleted session before
+// deleting it, cannot be overridden by the application policy, and cannot be
+// combined with `retain_face_embeddings: true` (`400`).
 //
 // SessionsDeleteParamsDeletionInstruction is a string with known values below.
 // The set is open: other values may appear and never cause an error.
