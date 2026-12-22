@@ -639,7 +639,9 @@ type AMLScreeningHits struct {
 
 	// Weighted identity confidence score (0-100) calculated from name similarity,
 	// date of birth, and country matching. Used to determine if hit is a False
-	// Positive or Possible Match.
+	// Positive or Possible Match. For a company hit whose name exactly equals one
+	// of the record's aliases in any script, at least the higher of 75 and the
+	// match score threshold, rounded up (see `score_breakdown.score_floor`).
 	MatchScore float64 `json:"match_score"`
 
 	// Entity risk score (0-100). Used to determine final AML status (Approved/In
@@ -878,7 +880,19 @@ type AMLScreeningHitsScoreBreakdown struct {
 	// Human-readable description of the document number effect on the score.
 	DocumentNumberEffect string `json:"document_number_effect"`
 
-	// Final weighted match score (0-100).
+	// Minimum match score applied to a company hit because the screened name
+	// exactly equals one of the record's aliases in any script, after ignoring
+	// case, spacing, quotes, edge punctuation and a recognized leading legal form
+	// (for example `АО`, `ПАО`, `JSC`). The value is the higher of 75 and the match
+	// score threshold, rounded up. Present only when it raised `total_score`;
+	// absent otherwise.
+	ScoreFloor int64 `json:"score_floor"`
+
+	// Why `score_floor` was applied. Present only together with `score_floor`.
+	ScoreFloorReason AMLScreeningHitsScoreBreakdownScoreFloorReason `json:"score_floor_reason"`
+
+	// Final weighted match score (0-100). Never below `score_floor` when that field
+	// is present.
 	TotalScore int64 `json:"total_score"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
@@ -904,6 +918,18 @@ const (
 	AMLScreeningHitsScoreBreakdownDocumentNumberMatchTypeMatch        AMLScreeningHitsScoreBreakdownDocumentNumberMatchType = "MATCH"
 	AMLScreeningHitsScoreBreakdownDocumentNumberMatchTypeNeutral      AMLScreeningHitsScoreBreakdownDocumentNumberMatchType = "NEUTRAL"
 	AMLScreeningHitsScoreBreakdownDocumentNumberMatchTypeHardMismatch AMLScreeningHitsScoreBreakdownDocumentNumberMatchType = "HARD_MISMATCH"
+)
+
+// AMLScreeningHitsScoreBreakdownScoreFloorReason: Why `score_floor` was
+// applied. Present only together with `score_floor`.
+//
+// AMLScreeningHitsScoreBreakdownScoreFloorReason is a string with known values
+// below. The set is open: other values may appear and never cause an error.
+type AMLScreeningHitsScoreBreakdownScoreFloorReason string
+
+// Known values of AMLScreeningHitsScoreBreakdownScoreFloorReason.
+const (
+	AMLScreeningHitsScoreBreakdownScoreFloorReasonExactCompanyAlias AMLScreeningHitsScoreBreakdownScoreFloorReason = "exact_company_alias"
 )
 
 // AMLScreeningHitsPEPMatches is a response object.
