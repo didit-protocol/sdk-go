@@ -37,34 +37,42 @@ type IDVerificationService struct {
 // Read `id_verification.document_liveness_requested` to see whether the call
 // requested the forgery check.
 //
-// **Decision logic.** `status` is `Approved` unless at least one warning
-// resolves to a decline. Fraud and hard-failure risks always decline:
-// `DOCUMENT_EXPIRED`, `MINIMUM_AGE_NOT_MET` (only when `minimum_age` is sent),
-// `SCREEN_CAPTURE_DETECTED`, `PRINTED_COPY_DETECTED`,
-// `PORTRAIT_MANIPULATION_DETECTED`, `PUBLIC_DOCUMENT_IMAGE_DETECTED`,
-// `SPECIMEN_DOCUMENT_DETECTED`, plus extraction failures (`NAME_NOT_DETECTED`,
-// `DATE_OF_BIRTH_NOT_DETECTED`, `DOCUMENT_NUMBER_NOT_DETECTED`).
-// (`PORTRAIT_IMAGE_NOT_DETECTED`, `INVALID_DATE`, and `MRZ_NOT_DETECTED` exist
-// in workflow sessions but are never produced by this standalone endpoint.
-// `COULD_NOT_DETECT_DOCUMENT_TYPE` is returned here when the front image does
-// not match a known official document design with high confidence, and declines
-// the request.) Three risk groups are configurable per request via
-// `invalid_mrz_action`, `inconsistent_data_action`, and
-// `expiration_date_not_detected_action` (`DECLINE` or `NO_ACTION`). All other
-// warnings (e.g. `POSSIBLE_DUPLICATED_USER`) are informational and never
-// decline on their own. When `perform_document_liveness=true` (the default) and
-// the forgery check returns no usable score - the provider failed, answered
-// non-200, or answered HTTP 200 with `status="ERR"` - the call returns `200`
-// with `status: "In Review"` and a `DOCUMENT_LIVENESS_NOT_COMPUTED` warning
-// (`log_type: "warning"`) instead of `Approved`: a check that did not run is
-// not evidence that the document is genuine. This escalation is not
-// configurable and never overrides a `Declined`; with
-// `perform_document_liveness=false` the check is skipped and the status follows
-// the remaining warnings as before. A document that cannot be processed at all
-// returns `400` with `{"error": "COULD_NOT_RECOGNIZE_DOCUMENT"}`; a readable
-// but problematic document returns `200` with `status: "Declined"` - always
-// inspect `id_verification.status` and `id_verification.warnings`, not just the
-// HTTP code.
+// **Decision logic.** `status` is `Declined` when at least one warning resolves
+// to a decline. Otherwise it is `In Review` in the two cases described below: a
+// requested forgery check without a usable score, or a `back_image` that
+// repeats the front. In every other case it is `Approved`. Fraud and
+// hard-failure risks always decline: `DOCUMENT_EXPIRED`, `MINIMUM_AGE_NOT_MET`
+// (only when `minimum_age` is sent), `SCREEN_CAPTURE_DETECTED`,
+// `PRINTED_COPY_DETECTED`, `PORTRAIT_MANIPULATION_DETECTED`,
+// `PUBLIC_DOCUMENT_IMAGE_DETECTED`, `SPECIMEN_DOCUMENT_DETECTED`, plus
+// extraction failures (`NAME_NOT_DETECTED`, `DATE_OF_BIRTH_NOT_DETECTED`,
+// `DOCUMENT_NUMBER_NOT_DETECTED`). (`PORTRAIT_IMAGE_NOT_DETECTED`,
+// `INVALID_DATE`, and `MRZ_NOT_DETECTED` exist in workflow sessions but are
+// never produced by this standalone endpoint. `COULD_NOT_DETECT_DOCUMENT_TYPE`
+// is returned here when the front image does not match a known official
+// document design with high confidence, and declines the request.) Three risk
+// groups are configurable per request via `invalid_mrz_action`,
+// `inconsistent_data_action`, and `expiration_date_not_detected_action`
+// (`DECLINE` or `NO_ACTION`). All other warnings (e.g.
+// `POSSIBLE_DUPLICATED_USER`) are informational and never decline on their own.
+// When `perform_document_liveness=true` (the default) and the forgery check
+// returns no usable score - the provider failed, answered non-200, or answered
+// HTTP 200 with `status="ERR"` - the call returns `200` with `status: "In
+// Review"` and a `DOCUMENT_LIVENESS_NOT_COMPUTED` warning (`log_type:
+// "warning"`) instead of `Approved`: a check that did not run is not evidence
+// that the document is genuine. This escalation is not configurable and never
+// overrides a `Declined`; with `perform_document_liveness=false` the check is
+// skipped and the status follows the remaining warnings as before. When the
+// `back_image` is a second photograph of the front of the same document (the
+// back side was never captured), the call returns `200` with `status: "In
+// Review"` and a `DOCUMENT_SIDES_MISMATCH` warning whose `log_type` is
+// `"warning"` and whose `additional_data` is
+// `{"back_side_repeats_front_capture": true}`, instead of `Approved`. This
+// escalation is not configurable and never overrides a `Declined`. A document
+// that cannot be processed at all returns `400` with `{"error":
+// "COULD_NOT_RECOGNIZE_DOCUMENT"}`; a readable but problematic document returns
+// `200` with `status: "Declined"` - always inspect `id_verification.status` and
+// `id_verification.warnings`, not just the HTTP code.
 //
 // **Billing.** Each `200` response consumes one ID Verification API credit
 // (covered by eligible credit or available [AWS Marketplace
@@ -420,11 +428,11 @@ func (r *IDVerificationVerifyResponse) UnmarshalJSON(data []byte) error {
 
 // IDVerificationVerifyResponseIDVerification is a response object.
 type IDVerificationVerifyResponseIDVerification struct {
-	// `Approved` when no warning resolves to a decline and the requested
-	// document-liveness check produced a usable result; `In Review` when that
-	// requested check produced no usable result (`DOCUMENT_LIVENESS_NOT_COMPUTED`);
-	// `Declined` when a warning resolves to a decline - the `warnings` list
-	// explains why.
+	// `Declined` when a warning resolves to a decline, whatever else was found.
+	// Otherwise `In Review` when the requested document-liveness check produced no
+	// usable result (`DOCUMENT_LIVENESS_NOT_COMPUTED`), or when the `back_image`
+	// repeats the front of the document (`DOCUMENT_SIDES_MISMATCH` with `log_type:
+	// "warning"`). Otherwise `Approved`. The `warnings` list explains why.
 	Status IDVerificationVerifyResponseIDVerificationStatus `json:"status"`
 
 	// Detected document type display name: `Identity Card`, `Passport`, `Driver's
@@ -524,9 +532,10 @@ type IDVerificationVerifyResponseIDVerification struct {
 	ParsedAddress IDVerificationVerifyResponseIDVerificationParsedAddress `json:"parsed_address"`
 
 	// Empty on a clean approval. Every entry explains one detected risk; entries
-	// with `log_type: "error"` set `status` to `Declined`, and
-	// `DOCUMENT_LIVENESS_NOT_COMPUTED` (`log_type: "warning"`) sets it to `In
-	// Review`.
+	// with `log_type: "error"` set `status` to `Declined`. Without one, an entry
+	// with `log_type: "warning"` sets it to `In Review`:
+	// `DOCUMENT_LIVENESS_NOT_COMPUTED`, or `DOCUMENT_SIDES_MISMATCH` when the
+	// `back_image` repeats the front.
 	Warnings []IDVerificationVerifyResponseIDVerificationWarnings `json:"warnings"`
 
 	// Barcodes decoded from the document (PDF417, QR, …). Empty when the document
@@ -547,11 +556,12 @@ func (r *IDVerificationVerifyResponseIDVerification) UnmarshalJSON(data []byte) 
 	return unmarshalResponse(data, r, &r.JSON)
 }
 
-// IDVerificationVerifyResponseIDVerificationStatus: `Approved` when no warning
-// resolves to a decline and the requested document-liveness check produced a
-// usable result; `In Review` when that requested check produced no usable
-// result (`DOCUMENT_LIVENESS_NOT_COMPUTED`); `Declined` when a warning resolves
-// to a decline - the `warnings` list explains why.
+// IDVerificationVerifyResponseIDVerificationStatus: `Declined` when a warning
+// resolves to a decline, whatever else was found. Otherwise `In Review` when
+// the requested document-liveness check produced no usable result
+// (`DOCUMENT_LIVENESS_NOT_COMPUTED`), or when the `back_image` repeats the
+// front of the document (`DOCUMENT_SIDES_MISMATCH` with `log_type: "warning"`).
+// Otherwise `Approved`. The `warnings` list explains why.
 //
 // IDVerificationVerifyResponseIDVerificationStatus is a string with known
 // values below. The set is open: other values may appear and never cause an
@@ -775,13 +785,16 @@ type IDVerificationVerifyResponseIDVerificationWarnings struct {
 	// never raised on this endpoint, which has no front camera image.
 	// `DOCUMENT_LIVENESS_NOT_COMPUTED` is raised when
 	// `perform_document_liveness=true` but the forgery check returned no usable
-	// score; it sets `status` to `In Review`. `COULD_NOT_DETECT_DOCUMENT_TYPE` is
-	// also returned when the front of the document does not match a known official
-	// document design with high confidence, for example an edited or
-	// computer-generated document, or a design that is not supported yet.
-	// `SPECIMEN_DOCUMENT_DETECTED` is returned when the document is a specimen or
-	// sample rather than a document issued to a person, for example with the word
-	// SPECIMEN or SAMPLE printed on it, and it declines the request.
+	// score; it sets `status` to `In Review`. `DOCUMENT_SIDES_MISMATCH` is
+	// informational when the two images do not belong to the same document. When
+	// the `back_image` is a second photograph of the front, it sets `status` to `In
+	// Review`. `COULD_NOT_DETECT_DOCUMENT_TYPE` is also returned when the front of
+	// the document does not match a known official document design with high
+	// confidence, for example an edited or computer-generated document, or a design
+	// that is not supported yet. `SPECIMEN_DOCUMENT_DETECTED` is returned when the
+	// document is a specimen or sample rather than a document issued to a person,
+	// for example with the word SPECIMEN or SAMPLE printed on it, and it declines
+	// the request.
 	Risk string `json:"risk"`
 
 	// Feature that raised the warning. Always `ID_VERIFICATION` on this endpoint.
@@ -791,10 +804,11 @@ type IDVerificationVerifyResponseIDVerificationWarnings struct {
 	// `duplicated_session_id`); `null` for most.
 	AdditionalData map[string]any `json:"additional_data"`
 
-	// Severity. `error` warnings drive `status` to `Declined`; `warning` (only
-	// `DOCUMENT_LIVENESS_NOT_COMPUTED`, when the requested forgery check produced
-	// no usable score) drives `status` to `In Review`; `information` entries are
-	// advisory and never change the status.
+	// Severity. `error` warnings drive `status` to `Declined`; without one,
+	// `warning` drives `status` to `In Review` (`DOCUMENT_LIVENESS_NOT_COMPUTED`,
+	// when the requested forgery check produced no usable score, and
+	// `DOCUMENT_SIDES_MISMATCH`, when the `back_image` repeats the front);
+	// `information` entries are advisory and never change the status.
 	LogType IDVerificationVerifyResponseIDVerificationWarningsLogType `json:"log_type"`
 
 	// Human-readable one-line summary of the risk.
@@ -827,10 +841,11 @@ const (
 )
 
 // IDVerificationVerifyResponseIDVerificationWarningsLogType: Severity. `error`
-// warnings drive `status` to `Declined`; `warning` (only
-// `DOCUMENT_LIVENESS_NOT_COMPUTED`, when the requested forgery check produced
-// no usable score) drives `status` to `In Review`; `information` entries are
-// advisory and never change the status.
+// warnings drive `status` to `Declined`; without one, `warning` drives `status`
+// to `In Review` (`DOCUMENT_LIVENESS_NOT_COMPUTED`, when the requested forgery
+// check produced no usable score, and `DOCUMENT_SIDES_MISMATCH`, when the
+// `back_image` repeats the front); `information` entries are advisory and never
+// change the status.
 //
 // IDVerificationVerifyResponseIDVerificationWarningsLogType is a string with
 // known values below. The set is open: other values may appear and never cause
