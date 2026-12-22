@@ -547,34 +547,35 @@ type ListsEntriesCreateParams struct {
 	// or `back_image_camera_front`); sent with any other entry, including one taken
 	// from a session's liveness face, it is refused with a `400` (liveness-face
 	// entries stay decoupled on operational session deletion and are purged on
-	// entry removal, User deletion, or covered US state caps, rather than using
-	// these fields). How many days the face is kept before Didit removes it from
-	// the list. Defaults to 365. Send either `expires_in_days` or `expires_at`, not
-	// both. The application's biometric retention and the statutory cap of the
-	// person's state can shorten it: the entry's `expires_at` in the response is
-	// the date that applies.
+	// entry removal, a `privacy_erasure` deletion of their session, User deletion,
+	// or covered US state caps, rather than using these fields). How many days the
+	// face is kept before Didit removes it from the list. Defaults to 365. Send
+	// either `expires_in_days` or `expires_at`, not both. The application's
+	// biometric retention and the statutory cap of the person's state can shorten
+	// it: the entry's `expires_at` in the response is the date that applies.
 	ExpiresInDays Opt[int64] `json:"expires_in_days"`
 
 	// Only with a document-capture `face_image_source` (`front_image_camera_front`
 	// or `back_image_camera_front`); sent with any other entry, including one taken
 	// from a session's liveness face, it is refused with a `400` (liveness-face
 	// entries stay decoupled on operational session deletion and are purged on
-	// entry removal, User deletion, or covered US state caps, rather than using
-	// these fields). When Didit removes the face from the list (ISO 8601, in the
-	// future, at most 3650 days ahead), instead of `expires_in_days`. Shortened the
-	// same way.
+	// entry removal, a `privacy_erasure` deletion of their session, User deletion,
+	// or covered US state caps, rather than using these fields). When Didit removes
+	// the face from the list (ISO 8601, in the future, at most 3650 days ahead),
+	// instead of `expires_in_days`. Shortened the same way.
 	ExpiresAt Opt[time.Time] `json:"expires_at"`
 
 	// Only with a document-capture `face_image_source` (`front_image_camera_front`
 	// or `back_image_camera_front`); sent with any other entry, including one taken
 	// from a session's liveness face, it is refused with a `400` (liveness-face
 	// entries stay decoupled on operational session deletion and are purged on
-	// entry removal, User deletion, or covered US state caps, rather than using
-	// these fields). ISO 3166-2 subdivision of the person (for example `US-IL`; a
-	// US state may also be sent as `IL`). A US state with a statutory retention cap
-	// shortens the entry's `expires_at`. Subdivisions of other countries or
-	// non-capped US states are stored without shortening it. A value that is not a
-	// subdivision is refused with a `400`.
+	// entry removal, a `privacy_erasure` deletion of their session, User deletion,
+	// or covered US state caps, rather than using these fields). ISO 3166-2
+	// subdivision of the person (for example `US-IL`; a US state may also be sent
+	// as `IL`). A US state with a statutory retention cap shortens the entry's
+	// `expires_at`. Subdivisions of other countries or non-capped US states are
+	// stored without shortening it. A value that is not a subdivision is refused
+	// with a `400`.
 	Jurisdiction Opt[string] `json:"jurisdiction"`
 }
 
@@ -689,8 +690,9 @@ type ComplianceListEntry struct {
 	// face stops matching. `null` for non-face entries, legacy face entries created
 	// before finite expiry existed, and entries taken from a session's liveness
 	// face (which remain on the list as decoupled entries if the session is
-	// operationally deleted, and are purged when you remove the entry, delete the
-	// User, or a covered US state's statutory cap is reached).
+	// operationally deleted, and are purged when you remove the entry, delete their
+	// session with `privacy_erasure`, delete the User, or a covered US state's
+	// statutory cap is reached).
 	ExpiresAt time.Time `json:"expires_at"`
 
 	// ISO 3166-2 subdivision stored for the entry (for example `US-IL`, `US-NY`,
