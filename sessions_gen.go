@@ -3687,9 +3687,11 @@ type SessionSignSigner struct {
 	// (`signature_signer_role_unknown` otherwise). Required.
 	Role string `json:"role"`
 
-	// The name Didit shows for the signer. The evidence says the sender gave it and
-	// Didit did not verify it; the signer can type a different one. Required.
-	Name string `json:"name"`
+	// The name Didit shows for the signer, 2 to 200 characters. The evidence says
+	// the sender gave it and Didit did not verify it. Leave it out, or send `null`
+	// or an empty string, when you do not know who signs: the signer then types
+	// their own name before signing.
+	Name Opt[string] `json:"name"`
 
 	// Where Didit sends the invitation and, while the step emails the signed copy,
 	// the completed PDF. Required.
@@ -3857,8 +3859,11 @@ type SignatureSigner struct {
 	NodeID string `json:"node_id"`
 	Role   string `json:"role"`
 	Label  string `json:"label"`
-	Name   string `json:"name"`
-	Email  string `json:"email"`
+
+	// The name the sender gave, or the one the signer typed. `null` until a signer
+	// sent without a name signs.
+	Name  string `json:"name"`
+	Email string `json:"email"`
 
 	// 1-based place in the signing order.
 	Order int64 `json:"order"`
@@ -9830,8 +9835,9 @@ type SignatureResultSigner struct {
 	// The KYC session that verified the signer.
 	IdentitySessionID string `json:"identity_session_id"`
 
-	// How the signer's name was supplied: `verified_id`, `declared` (typed by the
-	// signer), or `sender` (given by the sender on a co-signing request).
+	// How the signer's name was supplied: `verified` (from the ID checked in the
+	// session), `declared` (typed by the signer), or `sender` (given by the sender
+	// on a co-signing request).
 	NameSource SignatureResultSignerNameSource `json:"name_source"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
@@ -9855,8 +9861,8 @@ const (
 )
 
 // SignatureResultSignerNameSource: How the signer's name was supplied:
-// `verified_id`, `declared` (typed by the signer), or `sender` (given by the
-// sender on a co-signing request).
+// `verified` (from the ID checked in the session), `declared` (typed by the
+// signer), or `sender` (given by the sender on a co-signing request).
 //
 // SignatureResultSignerNameSource is a string with known values below. The set
 // is open: other values may appear and never cause an error.
@@ -9864,9 +9870,9 @@ type SignatureResultSignerNameSource string
 
 // Known values of SignatureResultSignerNameSource.
 const (
-	SignatureResultSignerNameSourceVerifiedID SignatureResultSignerNameSource = "verified_id"
-	SignatureResultSignerNameSourceDeclared   SignatureResultSignerNameSource = "declared"
-	SignatureResultSignerNameSourceSender     SignatureResultSignerNameSource = "sender"
+	SignatureResultSignerNameSourceVerified SignatureResultSignerNameSource = "verified"
+	SignatureResultSignerNameSourceDeclared SignatureResultSignerNameSource = "declared"
+	SignatureResultSignerNameSourceSender   SignatureResultSignerNameSource = "sender"
 )
 
 // SignatureResultIdentityUsed: The verified identity the signature relies on.
