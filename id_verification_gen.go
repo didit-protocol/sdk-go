@@ -74,21 +74,24 @@ type IDVerificationService struct {
 // endpoint returns `403` with the not-enough-credits error before any image
 // processing.
 //
-// **Session persistence (`save_api_request`, default `true`).** When `true`,
-// the call is persisted as an API-type session: it appears in the Business
-// Console, the returned `request_id` is a real session id you can pass to `GET
-// /v3/session/{sessionId}/decision/`, the cropped document/portrait images are
-// stored and returned as short-lived media URLs
+// **Live session persistence (`save_api_request`, default `true`).** When
+// `true`, the call is persisted as an API-type session: it appears in the
+// Business Console, the returned `request_id` is a real session id you can pass
+// to `GET /v3/session/{sessionId}/decision/`, the cropped document/portrait
+// images are stored and returned as short-lived media URLs
 // (`https://<media-host>/ocr/...`), and a `status.updated` webhook is emitted
 // to your configured webhook endpoints. When `false`, nothing is stored,
 // `request_id` is a one-off correlation UUID, and
 // `portrait_image`/`front_image`/`back_image` are returned inline as
 // base64-encoded JPEG strings.
 //
-// **Sandbox.** Sandbox API keys skip all processing and billing: after request
-// validation (malformed input still returns `400`), the endpoint returns a
-// static `Approved` mock payload (a fictional "Sandbox User" USA identity
-// card), no session is persisted, and no credits are consumed. The mock ignores
+// **Sandbox.** With `save_api_request` set to `true` (default), use
+// `request_id` in `GET /v3/session/{request_id}/decision/`. Didit sends
+// `status.updated` to configured sandbox endpoints. With `false`, there is no
+// session, decision lookup or webhook. Sandbox API keys skip all processing and
+// billing: after request validation (malformed input still returns `400`), the
+// endpoint returns a static `Approved` mock payload (a fictional "Sandbox User"
+// USA identity card) and no credits are consumed. The mock ignores
 // `minimum_age`, so the minimum-age check (`MINIMUM_AGE_NOT_MET`) runs only
 // with live API keys.
 //
