@@ -5390,8 +5390,9 @@ type SessionDecisionIDVerifications struct {
 	// `fallback_to_document`), or on the declined report when it was `decline`. For
 	// a wallet sign-in that is tied to the verification attempt (such as EUDI and
 	// Diia), it reflects only failures of the current attempt: after a reviewer
-	// resubmits the step it is `null` again unless the new attempt falls back
-	// itself. `null` otherwise.
+	// resubmits the step it is `null` again unless the new attempt fails itself and
+	// either falls back to document capture (`action` is `fallback_to_document`) or
+	// is declined (`action` is `decline`). `null` otherwise.
 	FallbackFrom SessionDecisionIDVerificationsFallbackFrom `json:"fallback_from"`
 
 	// Registry evidence. Present only when `verification_method` is `id_lookup`;
@@ -5659,7 +5660,9 @@ const (
 // the declined report when it was `decline`. For a wallet sign-in that is tied
 // to the verification attempt (such as EUDI and Diia), it reflects only
 // failures of the current attempt: after a reviewer resubmits the step it is
-// `null` again unless the new attempt falls back itself. `null` otherwise.
+// `null` again unless the new attempt fails itself and either falls back to
+// document capture (`action` is `fallback_to_document`) or is declined
+// (`action` is `decline`). `null` otherwise.
 type SessionDecisionIDVerificationsFallbackFrom struct {
 	// The method that failed.
 	Method SessionDecisionIDVerificationsFallbackFromMethod `json:"method"`
