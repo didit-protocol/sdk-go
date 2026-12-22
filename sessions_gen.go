@@ -2970,11 +2970,11 @@ type SessionsCreateParams struct {
 	Sign Opt[SessionsCreateParamsSign] `json:"sign"`
 
 	// Where the person lives, when you know it: an ISO 3166-2 subdivision code
-	// (`US-IL`, `ES-M`) or a US state code or name (`IL`, `Illinois`). A state
-	// whose law requires explicit biometric consent (Illinois, Texas, Colorado)
-	// makes the verification flow ask for it before capturing a face, with trigger
-	// `declared_state`. An unrecognized value returns `400`. See [Biometric
-	// consent](/getting-started/biometric-consent).
+	// (`US-IL`, `CA-QC`, `ES-M`) or a US state code or name (`IL`, `Illinois`). A
+	// place whose law requires explicit biometric consent (Illinois, Texas,
+	// Colorado, Quebec) makes the verification flow ask for it before capturing a
+	// face, with trigger `declared_state`. An unrecognized value returns `400`. See
+	// [Biometric consent](/getting-started/biometric-consent).
 	UserState Opt[string] `json:"user_state"`
 
 	// Explicit biometric consent you already collected from the person. It
@@ -14182,20 +14182,25 @@ type SessionDecisionBiometricConsent struct {
 	Required bool `json:"required"`
 
 	// Why consent is required, or how it was satisfied. `declared_state`: you
-	// declared a covered state (`user_state`, or a US address in
-	// `expected_details`). `ip_state`: the person's IP is in a covered state
-	// (Illinois, Texas, Colorado). `ip_unknown`: the evidence places the person in
-	// the US but the state cannot be told (the IP is in the US with no state, or
-	// cannot be located while your details or the document place the person in the
-	// US). `document_issuer`: the identity document was issued by a covered state.
-	// `forced`: the application's mode is Always. `customer_collected`: you sent
-	// `biometric_consent` when creating the session. `null` while not required.
+	// declared a covered state or Quebec (`user_state`, or a US address in
+	// `expected_details`). `ip_state`: the person's IP is in Illinois, Texas,
+	// Colorado or Quebec. `ip_unknown`: the evidence places the person in the US
+	// but the state cannot be told (the IP is in the US with no state, or cannot be
+	// located while your details or the document place the person in the US).
+	// `document_issuer`: the identity document was issued by a covered state or
+	// Quebec. `forced`: the application's mode is Always. `customer_collected`: you
+	// sent `biometric_consent` when creating the session. `null` while not
+	// required.
 	Trigger SessionDecisionBiometricConsentTrigger `json:"trigger"`
 
 	// `not_required`; `pending` (required and not given: the person has not
 	// answered yet, or `reason` says why it was not collected); `given`; `declined`
-	// (a decline was recorded and the session ended as `Declined`; no Didit screen
-	// offers a decline today).
+	// (the person declined and the session ended as `Declined`);
+	// `alternative_selected` (Quebec only: the person chose the verification that
+	// uses no biometrics, `verification_mode` is `non_biometric_alternative`, and
+	// the session's face data was deleted. The session goes to `In Review` for a
+	// person to decide; this value stays after they do, so read the session's own
+	// `status` for the outcome).
 	Status SessionDecisionBiometricConsentStatus `json:"status"`
 
 	// When consent was given. For `customer_collected`, the `given_at` you sent.
@@ -14259,9 +14264,9 @@ type SessionDecisionBiometricConsent struct {
 	// ISO 3166-2 subdivision that issued the identity document, read at ID capture.
 	DocumentState string `json:"document_state"`
 
-	// US states (USPS codes, for example `IL`) whose biometric law covers the
-	// person. `US` when the evidence places the person in the US but no state is
-	// known. Empty when none applies.
+	// Jurisdictions whose biometric law covers the person: US states as USPS codes
+	// (for example `IL`), and `CA-QC` for Quebec. `US` when the evidence places the
+	// person in the US but no state is known. Empty when none applies.
 	Jurisdictions []string `json:"jurisdictions"`
 
 	// The shortest biometric retention limit, in months, among `jurisdictions`.
@@ -14280,9 +14285,20 @@ type SessionDecisionBiometricConsent struct {
 	// otherwise `null`.
 	DeclineReason SessionDecisionBiometricConsentDeclineReason `json:"decline_reason"`
 
-	// When the decline deleted the session's face images, videos and face
-	// templates. `null` unless a decline was recorded.
+	// When the decline, or the Quebec alternative, deleted the session's face
+	// images, videos and face templates. `null` unless a decline or the alternative
+	// was recorded.
 	FaceDataDeletedAt time.Time `json:"face_data_deleted_at"`
+
+	// Id of the record Didit wrote with the person's answer. Quote it when you ask
+	// Didit about the answer. Also set for consent you collected yourself
+	// (`customer_collected`). `null` while the person has not answered.
+	ReceiptID string `json:"receipt_id"`
+
+	// `non_biometric_alternative` when the person chose the verification that uses
+	// no biometrics (`status: "alternative_selected"`, Quebec only), otherwise
+	// `null`.
+	VerificationMode SessionDecisionBiometricConsentVerificationMode `json:"verification_mode"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
@@ -14295,15 +14311,15 @@ func (r *SessionDecisionBiometricConsent) UnmarshalJSON(data []byte) error {
 }
 
 // SessionDecisionBiometricConsentTrigger: Why consent is required, or how it
-// was satisfied. `declared_state`: you declared a covered state (`user_state`,
-// or a US address in `expected_details`). `ip_state`: the person's IP is in a
-// covered state (Illinois, Texas, Colorado). `ip_unknown`: the evidence places
-// the person in the US but the state cannot be told (the IP is in the US with
-// no state, or cannot be located while your details or the document place the
-// person in the US). `document_issuer`: the identity document was issued by a
-// covered state. `forced`: the application's mode is Always.
-// `customer_collected`: you sent `biometric_consent` when creating the session.
-// `null` while not required.
+// was satisfied. `declared_state`: you declared a covered state or Quebec
+// (`user_state`, or a US address in `expected_details`). `ip_state`: the
+// person's IP is in Illinois, Texas, Colorado or Quebec. `ip_unknown`: the
+// evidence places the person in the US but the state cannot be told (the IP is
+// in the US with no state, or cannot be located while your details or the
+// document place the person in the US). `document_issuer`: the identity
+// document was issued by a covered state or Quebec. `forced`: the application's
+// mode is Always. `customer_collected`: you sent `biometric_consent` when
+// creating the session. `null` while not required.
 //
 // SessionDecisionBiometricConsentTrigger is a string with known values below.
 // The set is open: other values may appear and never cause an error.
@@ -14321,8 +14337,12 @@ const (
 
 // SessionDecisionBiometricConsentStatus: `not_required`; `pending` (required
 // and not given: the person has not answered yet, or `reason` says why it was
-// not collected); `given`; `declined` (a decline was recorded and the session
-// ended as `Declined`; no Didit screen offers a decline today).
+// not collected); `given`; `declined` (the person declined and the session
+// ended as `Declined`); `alternative_selected` (Quebec only: the person chose
+// the verification that uses no biometrics, `verification_mode` is
+// `non_biometric_alternative`, and the session's face data was deleted. The
+// session goes to `In Review` for a person to decide; this value stays after
+// they do, so read the session's own `status` for the outcome).
 //
 // SessionDecisionBiometricConsentStatus is a string with known values below.
 // The set is open: other values may appear and never cause an error.
@@ -14330,10 +14350,11 @@ type SessionDecisionBiometricConsentStatus string
 
 // Known values of SessionDecisionBiometricConsentStatus.
 const (
-	SessionDecisionBiometricConsentStatusNotRequired SessionDecisionBiometricConsentStatus = "not_required"
-	SessionDecisionBiometricConsentStatusPending     SessionDecisionBiometricConsentStatus = "pending"
-	SessionDecisionBiometricConsentStatusGiven       SessionDecisionBiometricConsentStatus = "given"
-	SessionDecisionBiometricConsentStatusDeclined    SessionDecisionBiometricConsentStatus = "declined"
+	SessionDecisionBiometricConsentStatusNotRequired         SessionDecisionBiometricConsentStatus = "not_required"
+	SessionDecisionBiometricConsentStatusPending             SessionDecisionBiometricConsentStatus = "pending"
+	SessionDecisionBiometricConsentStatusGiven               SessionDecisionBiometricConsentStatus = "given"
+	SessionDecisionBiometricConsentStatusDeclined            SessionDecisionBiometricConsentStatus = "declined"
+	SessionDecisionBiometricConsentStatusAlternativeSelected SessionDecisionBiometricConsentStatus = "alternative_selected"
 )
 
 // SessionDecisionBiometricConsentReason: `BIOMETRIC_CONSENT_UNSUPPORTED_SDK`:
@@ -14364,6 +14385,19 @@ type SessionDecisionBiometricConsentDeclineReason string
 // Known values of SessionDecisionBiometricConsentDeclineReason.
 const (
 	SessionDecisionBiometricConsentDeclineReasonBiometricConsentDeclined SessionDecisionBiometricConsentDeclineReason = "BIOMETRIC_CONSENT_DECLINED"
+)
+
+// SessionDecisionBiometricConsentVerificationMode: `non_biometric_alternative`
+// when the person chose the verification that uses no biometrics (`status:
+// "alternative_selected"`, Quebec only), otherwise `null`.
+//
+// SessionDecisionBiometricConsentVerificationMode is a string with known values
+// below. The set is open: other values may appear and never cause an error.
+type SessionDecisionBiometricConsentVerificationMode string
+
+// Known values of SessionDecisionBiometricConsentVerificationMode.
+const (
+	SessionDecisionBiometricConsentVerificationModeNonBiometricAlternative SessionDecisionBiometricConsentVerificationMode = "non_biometric_alternative"
 )
 
 // BiometricRetention: When the live biometric data of this session is deleted.

@@ -475,11 +475,12 @@ type WebhookConfig struct {
 	// When the hosted flow and the native SDKs ask the person for explicit
 	// biometric consent before a face capture. `auto` (default) asks only where a
 	// trigger applies: a declared state, the person's IP, or the identity
-	// document's issuer is in Illinois, Texas or Colorado, or the person looks to
-	// be in the US without a known state. `always` asks every person whose workflow
-	// captures a face. `never` never shows the step, and you collect consent
-	// yourself before the selfie. Each change is recorded in the audit log. See
-	// [Biometric consent](https://docs.didit.me/getting-started/biometric-consent).
+	// document's issuer is in Illinois, Texas, Colorado or Quebec, or the person
+	// looks to be in the US without a known state. `always` asks every person whose
+	// workflow captures a face. `never` never shows the step, and you collect
+	// consent yourself before the selfie. Each change is recorded in the audit log.
+	// See [Biometric
+	// consent](https://docs.didit.me/getting-started/biometric-consent).
 	BiometricConsentMode WebhookConfigBiometricConsentMode `json:"biometric_consent_mode"`
 
 	// Every event type a destination can subscribe to, with a display label.
@@ -560,11 +561,11 @@ const (
 // WebhookConfigBiometricConsentMode: When the hosted flow and the native SDKs
 // ask the person for explicit biometric consent before a face capture. `auto`
 // (default) asks only where a trigger applies: a declared state, the person's
-// IP, or the identity document's issuer is in Illinois, Texas or Colorado, or
-// the person looks to be in the US without a known state. `always` asks every
-// person whose workflow captures a face. `never` never shows the step, and you
-// collect consent yourself before the selfie. Each change is recorded in the
-// audit log. See [Biometric
+// IP, or the identity document's issuer is in Illinois, Texas, Colorado or
+// Quebec, or the person looks to be in the US without a known state. `always`
+// asks every person whose workflow captures a face. `never` never shows the
+// step, and you collect consent yourself before the selfie. Each change is
+// recorded in the audit log. See [Biometric
 // consent](https://docs.didit.me/getting-started/biometric-consent).
 //
 // WebhookConfigBiometricConsentMode is a string with known values below. The
@@ -691,11 +692,12 @@ type WebhooksUpdateConfigParams struct {
 	// When the hosted flow and the native SDKs ask the person for explicit
 	// biometric consent before a face capture. `auto` (default) asks only where a
 	// trigger applies: a declared state, the person's IP, or the identity
-	// document's issuer is in Illinois, Texas or Colorado, or the person looks to
-	// be in the US without a known state. `always` asks every person whose workflow
-	// captures a face. `never` never shows the step, and you collect consent
-	// yourself before the selfie. Each change is recorded in the audit log. See
-	// [Biometric consent](https://docs.didit.me/getting-started/biometric-consent).
+	// document's issuer is in Illinois, Texas, Colorado or Quebec, or the person
+	// looks to be in the US without a known state. `always` asks every person whose
+	// workflow captures a face. `never` never shows the step, and you collect
+	// consent yourself before the selfie. Each change is recorded in the audit log.
+	// See [Biometric
+	// consent](https://docs.didit.me/getting-started/biometric-consent).
 	BiometricConsentMode Opt[WebhooksUpdateConfigParamsBiometricConsentMode] `json:"biometric_consent_mode"`
 
 	// Replaces the whole list of Digital ID wallet return hosts. Bare hostnames
@@ -765,10 +767,10 @@ const (
 // native SDKs ask the person for explicit biometric consent before a face
 // capture. `auto` (default) asks only where a trigger applies: a declared
 // state, the person's IP, or the identity document's issuer is in Illinois,
-// Texas or Colorado, or the person looks to be in the US without a known state.
-// `always` asks every person whose workflow captures a face. `never` never
-// shows the step, and you collect consent yourself before the selfie. Each
-// change is recorded in the audit log. See [Biometric
+// Texas, Colorado or Quebec, or the person looks to be in the US without a
+// known state. `always` asks every person whose workflow captures a face.
+// `never` never shows the step, and you collect consent yourself before the
+// selfie. Each change is recorded in the audit log. See [Biometric
 // consent](https://docs.didit.me/getting-started/biometric-consent).
 //
 // WebhooksUpdateConfigParamsBiometricConsentMode is a string with known values
