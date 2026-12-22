@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.80.0](https://github.com/didit-protocol/sdk-go/compare/v1.79.0...v1.80.0) (2026-12-22)
+
+
+### Features
+
+* **spec:** sync API spec 2026-12-22 ([ced40ba](https://github.com/didit-protocol/sdk-go/commit/ced40ba819f562afc7598e1f0907560aea91b30e))
+
+
+### API changes that can break typed code
+
+* **spec:** `GET /v3/session/{sessionId}/decision/` response `signatures[].signer.name_source`: enum value "verified_id" removed ([ced40ba](https://github.com/didit-protocol/sdk-go/commit/ced40ba819f562afc7598e1f0907560aea91b30e))
+* **spec:** `POST /v3/session/{sessionId}/signatures/{nodeId}/signers/{signerId}/resend/` response `signatures[].signer.name_source`: enum value "verified_id" removed ([ced40ba](https://github.com/didit-protocol/sdk-go/commit/ced40ba819f562afc7598e1f0907560aea91b30e))
+* **spec:** `POST /v3/session/{sessionId}/signatures/{nodeId}/validate/` response `signatures[].signer.name_source`: enum value "verified_id" removed ([ced40ba](https://github.com/didit-protocol/sdk-go/commit/ced40ba819f562afc7598e1f0907560aea91b30e))
+* **spec:** `POST /v3/session/{sessionId}/signatures/{nodeId}/void/` response `signatures[].signer.name_source`: enum value "verified_id" removed ([ced40ba](https://github.com/didit-protocol/sdk-go/commit/ced40ba819f562afc7598e1f0907560aea91b30e))
+* **spec:** `POST /v3/session/` response `signers[].name`: can now be null ([ced40ba](https://github.com/didit-protocol/sdk-go/commit/ced40ba819f562afc7598e1f0907560aea91b30e))
+* **spec:** `POST /v3/session/import-shared/` response `signatures[].signer.name_source`: enum value "verified_id" removed ([ced40ba](https://github.com/didit-protocol/sdk-go/commit/ced40ba819f562afc7598e1f0907560aea91b30e))
+
 ## [1.79.0](https://github.com/didit-protocol/sdk-go/compare/v1.78.0...v1.79.0) (2026-12-22)
 
 
