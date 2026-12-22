@@ -1700,20 +1700,25 @@ type MonitoringEventsRetrieveEnrichmentMetricsResponse struct {
 	// single-event request is not counted.
 	EventsRejected int64 `json:"events_rejected"`
 
-	// Events whose public IP address was resolved, from the cache or freshly.
+	// Events whose public IP address was resolved, from the cache or freshly. An
+	// event whose lookup was skipped because the organization could not pay for it
+	// is not counted.
 	EnrichmentLookups int64 `json:"enrichment_lookups"`
 
-	// Lookups answered from the cache.
+	// Lookups answered from the cache or from an already stored record.
 	EnrichmentCacheHits int64 `json:"enrichment_cache_hits"`
 
-	// Lookups that needed a fresh resolution of the address.
+	// Lookups a remote IP provider answered, either a first lookup or a refresh of
+	// a stored record. Answers from the local fallback database are not counted.
 	EnrichmentProviderCalls int64 `json:"enrichment_provider_calls"`
 
 	// Low-value telemetry events whose address was not already known. They never
 	// trigger a fresh resolution of their own.
 	EnrichmentSkippedLowValue int64 `json:"enrichment_skipped_low_value"`
 
-	// Addresses that needed a fresh resolution.
+	// Addresses whose first stored record these events created, whichever source
+	// answered. Only a first record created by a remote provider is charged
+	// (`event_ip_lookup`).
 	UniqueIPsSeen int64 `json:"unique_ips_seen"`
 
 	// The `days` value applied after clamping.
@@ -1727,8 +1732,8 @@ type MonitoringEventsRetrieveEnrichmentMetricsResponse struct {
 	// events were ingested.
 	UniqueIPRatio float64 `json:"unique_ip_ratio"`
 
-	// Fresh resolutions per 1000 ingested events, rounded to 2 decimals. Null when
-	// no events were ingested.
+	// Remote provider lookups per 1000 ingested events, rounded to 2 decimals. Null
+	// when no events were ingested.
 	ProviderCallsPer1kEvents float64 `json:"provider_calls_per_1k_events"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
