@@ -3888,11 +3888,10 @@ type TravelRuleTransferDetail struct {
 	// masked until ownership is confirmed.
 	BeneficiaryData map[string]any `json:"beneficiary_data"`
 
-	// The name comparison that decided the transfer, or null until one ran. While
-	// the parties are masked, and on the other customer's copy of an INTERNAL
-	// exchange, `transfer_name`, `compared_name`, `matched_names` and
-	// `mismatched_names` are hidden. `score` and `matched` can disagree: `matched`
-	// follows the strictness, `score` is the similarity of the two full names.
+	// `matched` tells you whether the names matched. When another organization
+	// supplies the name for comparison, you receive only `matched`. Comparisons
+	// against your own records can include `score` and other details. `name_match`
+	// is null until a comparison runs.
 	NameMatch TravelRuleNameMatch `json:"name_match"`
 	DataMatch TravelRuleDataMatch `json:"data_match"`
 
@@ -4056,8 +4055,9 @@ type TravelRuleTransferDetailTimeline struct {
 	At     time.Time `json:"at"`
 	Detail string    `json:"detail"`
 
-	// The name comparison this entry decided, next to `detail`. Absent on entries
-	// that compared no name.
+	// The name comparison for this timeline entry. When another organization
+	// supplies the name for comparison, only `matched` is returned. Absent on
+	// entries where no names were compared.
 	NameMatch TravelRuleNameMatch `json:"name_match"`
 
 	// Present only on the entry of a transition a failed delivery caused:
@@ -4075,19 +4075,18 @@ func (r *TravelRuleTransferDetailTimeline) UnmarshalJSON(data []byte) error {
 	return unmarshalResponse(data, r, &r.JSON)
 }
 
-// TravelRuleNameMatch: The name comparison that decided the transfer, or null
-// until one ran. While the parties are masked, and on the other customer's copy
-// of an INTERNAL exchange, `transfer_name`, `compared_name`, `matched_names`
-// and `mismatched_names` are hidden. `score` and `matched` can disagree:
-// `matched` follows the strictness, `score` is the similarity of the two full
-// names.
+// TravelRuleNameMatch: `matched` tells you whether the names matched. When
+// another organization supplies the name for comparison, you receive only
+// `matched`. Comparisons against your own records can include `score` and other
+// details. `name_match` is null until a comparison runs.
 type TravelRuleNameMatch struct {
-	// Similarity of the two full names, 0 to 100. 0 when either name is blank.
+	// Similarity of the two full names on a scale from 0 to 100. An omitted `score`
+	// means no score was shared.
 	Score int64 `json:"score"`
 
-	// Whether the names satisfy `strictness`. The transfer's outcome follows
-	// `data_match`, which compares every field, so a transfer can be
-	// COUNTERPARTY_MISMATCHED_DATA while this is true.
+	// Whether the names matched under the configured rule. Use this value even when
+	// `score` is absent. A transfer can still be `COUNTERPARTY_MISMATCHED_DATA` if
+	// another field differs.
 	Matched bool `json:"matched"`
 
 	// How `matched` was decided: none (`NONE`), exact_token (`STRICT`),
@@ -4096,9 +4095,9 @@ type TravelRuleNameMatch struct {
 	Method     TravelRuleNameMatchMethod     `json:"method"`
 	Strictness TravelRuleNameMatchStrictness `json:"strictness"`
 
-	// wallet_holder: the holder recorded for the wallet. counterparty_vasp: the
-	// name the counterparty answered on the email response page, or the Didit Test
-	// VASP's answer in sandbox.
+	// `wallet_holder` identifies a comparison with the holder in your records.
+	// `counterparty_vasp` can appear in sandbox for an answer from the Didit Test
+	// VASP.
 	ComparedWith TravelRuleNameMatchComparedWith `json:"compared_with"`
 
 	// The name on the transfer.
@@ -4154,9 +4153,9 @@ const (
 	TravelRuleNameMatchStrictnessFuzzy    TravelRuleNameMatchStrictness = "FUZZY"
 )
 
-// TravelRuleNameMatchComparedWith: wallet_holder: the holder recorded for the
-// wallet. counterparty_vasp: the name the counterparty answered on the email
-// response page, or the Didit Test VASP's answer in sandbox.
+// TravelRuleNameMatchComparedWith: `wallet_holder` identifies a comparison with
+// the holder in your records. `counterparty_vasp` can appear in sandbox for an
+// answer from the Didit Test VASP.
 //
 // TravelRuleNameMatchComparedWith is a string with known values below. The set
 // is open: other values may appear and never cause an error.
