@@ -95,15 +95,14 @@ type DatabaseValidationService struct {
 // them. After a `400`, correct the input before trying again.
 // `secondary_check_requires_input` means a source searched without confirming
 // the person and the service's secondary check needs fields the request did not
-// include, listed in the error's `missing_required_fields`: for
-// `idn_residential_identity_card`, which itself needs no address, the street
-// address (`address_element_1`) and the postal code (`address_element_5`). Send
-// them and try again; such a check is not billed. When every attempt was
-// refused and at least one source answered but rejected the values it was sent
-// (`provider_invalid_input`, `provider_validation_error`), correct the input:
-// retrying the same values cannot succeed. When a source did not answer
-// (`empty_provider_response`, `retryable: true`), try again later. Nothing is
-// billed (a session is still recorded with status `In Review` when
+// include, listed in the error's `missing_required_fields`. Send them and try
+// again; such a check is not billed. No service returns it at present: a
+// service that needs an address asks for it before the lookup. When every
+// attempt was refused and at least one source answered but rejected the values
+// it was sent (`provider_invalid_input`, `provider_validation_error`), correct
+// the input: retrying the same values cannot succeed. When a source did not
+// answer (`empty_provider_response`, `retryable: true`), try again later.
+// Nothing is billed (a session is still recorded with status `In Review` when
 // `save_api_request=true`). When only some services fail, the `200` response
 // leaves them out of `services_used`, and `database_validation.errors` carries
 // reasons for some of them (a source that returned nothing, refused to run the
@@ -266,14 +265,11 @@ type DatabaseValidationValidateParams struct {
 	// St","street_2":"Apt
 	// 4B","city":"Springfield","region":"IL","postal_code":"62701","country":"US"}`;
 	// a complete single-line string is still accepted. Required by
-	// address-verification services, except where a service says otherwise (for
-	// example `idn_residential_identity_card` needs no address up front); when a
-	// service defines address requirements, missing parts return `400` with
-	// `address_fields_required_by`. A service whose address is conditional reports
-	// it differently: Indonesia's secondary check returns the error
-	// `secondary_check_requires_input` with `missing_required_fields` (see the
-	// Failures section), and a request it refuses before any lookup returns
-	// `invalid_screened_data`, not `address_fields_required_by`.
+	// address-verification services (for example, `idn_residential_identity_card`
+	// needs the street address and the postal code). A request without an address
+	// returns `400` with `fields_required_by`; when a service defines address
+	// requirements, missing parts return `400` with `address_fields_required_by`.
+	// Both are refused before any lookup and are not billed.
 	Address Opt[any] `json:"address"`
 
 	// Street address including street number and type. If omitted, derived from
