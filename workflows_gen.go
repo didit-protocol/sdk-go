@@ -345,7 +345,10 @@ type WorkflowDetail struct {
 	// described under `SimpleWorkflowFeature.config` and the [feature configs
 	// reference](/management-api/workflows/feature-configs), for example the OCR
 	// node's `document_not_fully_visible_action` (`DECLINE`, `REVIEW` or
-	// `NO_ACTION`, default `NO_ACTION`).
+	// `NO_ACTION`, default `NO_ACTION`). An OCR node that lists
+	// `image_capture_methods_allowed` uses exactly that list, and an empty list
+	// `[]` means camera only. An OCR node that omits the key uses the workflow's
+	// own `image_capture_methods_allowed`.
 	WorkflowGraph map[string]any `json:"workflow_graph"`
 
 	// Enabled features joined with `" + "`, for example `"OCR + LIVENESS"`.

@@ -6522,7 +6522,13 @@ type SessionDecisionIDVerificationsWarnings struct {
 	// `document_selfie_portrait_match_not_computed_action` is `DECLINE`.
 	Risk string `json:"risk"`
 
-	// Additional contextual data about the warning. For a risk the capture's
+	// Additional contextual data about the warning. `DOCUMENT_SIDES_MISMATCH`
+	// carries `{"front_back_holder_names_differ": true}` when the names printed on
+	// the front and back share no word (the evidence never contains either name).
+	// `DATA_INCONSISTENT` carries `mismatched_fields` and the values each side
+	// printed under `front` and `back`; on a workflow whose Returned data excludes
+	// a field, the quoted values of that field are omitted from the warning, while
+	// `mismatched_fields` still lists the field names. For a risk the capture's
 	// integrity reports raise (`FRAME_INJECTION_SUSPECTED`,
 	// `INJECTION_ATTACK_DETECTED`, `VIRTUAL_CAMERA_DETECTED`,
 	// `EXTERNAL_CAPTURE_DEVICE_DETECTED`, `SCREEN_CAPTURE_DURING_CAPTURE`, and
@@ -12324,12 +12330,25 @@ type SessionDecisionDatabaseValidationsWarnings struct {
 	// value matching its module (e.g. `PHONE` inside
 	// `phone_verifications[].warnings`), but the enum above is authoritative across
 	// all feature warnings on the decision payload.
-	Feature          SessionDecisionDatabaseValidationsWarningsFeature `json:"feature"`
-	Risk             string                                            `json:"risk"`
-	AdditionalData   map[string]any                                    `json:"additional_data"`
-	LogType          string                                            `json:"log_type"`
-	ShortDescription string                                            `json:"short_description"`
-	LongDescription  string                                            `json:"long_description"`
+	Feature SessionDecisionDatabaseValidationsWarningsFeature `json:"feature"`
+	Risk    string                                            `json:"risk"`
+
+	// Extra context for the warning, when available. On
+	// `COULD_NOT_PERFORM_DATABASE_VALIDATION`, `services` lists each check that ran
+	// without a usable answer, once, and `reason`, when present, is the warning's
+	// `long_description`. Beside `DATABASE_VALIDATION_NO_MATCH`, `reason` gives
+	// each listed check's own reason, or else the cause its `outcome_code` names:
+	// `INCONCLUSIVE`, the search ran but could not confirm or rule out a match;
+	// `BIOMETRIC_IMAGE_UNUSABLE`, the source could not use the submitted data;
+	// `REGISTRY_UNAVAILABLE` or `REGISTRY_ERROR`, the source did not return a
+	// result; `INVALID_INPUT` or `INVALID_DOCUMENT_FORMAT`, the source refused the
+	// submitted data; a missing or other outcome, the source did not return a
+	// definitive result. See [Database Validation
+	// warnings](/core-technology/database-validation/database-validation-warnings#which-checks-the-could-not-perform-warning-lists).
+	AdditionalData   map[string]any `json:"additional_data"`
+	LogType          string         `json:"log_type"`
+	ShortDescription string         `json:"short_description"`
+	LongDescription  string         `json:"long_description"`
 
 	// The workflow graph node ID that generated this warning
 	NodeID string `json:"node_id"`
