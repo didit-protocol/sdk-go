@@ -1802,21 +1802,24 @@ type VASPDirectoryEntryEssentialChecksChecks struct {
 	// Machine-readable reason for this check. For registration,
 	// `esma_mica_register` (`pass`) identifies a MiCA record, `trisa_directory`
 	// (`pass`) identifies a TRISA listing and `gleif_issued` (`pass`) identifies an
-	// issued LEI. `registration_verified` (`pass`) identifies a Didit network
-	// member approved through a public registration. A different LEI status gives
-	// `gleif_not_issued` (`unknown`). For Canadian entries, `fintrac_msb_register`
-	// (`pass`) means the latest reviewed FINTRAC register matched a current virtual
-	// currency registration for the company on the check date. If the recorded date
-	// has passed, `fintrac_registration_recheck` (`unknown`) calls for a renewal
-	// check. A mismatch or incomplete record gives `fintrac_unconfirmed`
-	// (`unknown`). With no matching evidence, `no_register` (`fail`) applies. A
-	// manual directory entry alone provides no registration evidence. See
-	// [registration reasons](/transaction-monitoring/travel-rule#essential-checks).
-	// LEI reasons include no_lei, no_gleif_record, gleif_lei_unknown,
-	// gleif_other_lei, gleif_entity_inactive, gleif_lei_not_issued,
-	// gleif_name_mismatch, gleif_country_mismatch and gleif_consistent. Licence
-	// reasons include no_licence_record and no_authorisation_date. A missing domain
-	// gives no_domain.
+	// issued LEI. If the MiCA register and the directory list different LEIs with
+	// valid check digits, `esma_lei_mismatch` (`unknown`) applies. The `licence`
+	// check reports the authorisation separately. `registration_verified` (`pass`)
+	// identifies a Didit network member approved through a public registration. A
+	// different LEI status gives `gleif_not_issued` (`unknown`). For Canadian
+	// entries, `fintrac_msb_register` (`pass`) means the latest reviewed FINTRAC
+	// register matched a current virtual currency registration for the company on
+	// the check date. If the recorded date has passed,
+	// `fintrac_registration_recheck` (`unknown`) calls for a renewal check. A
+	// mismatch or incomplete record gives `fintrac_unconfirmed` (`unknown`). With
+	// no matching evidence, `no_register` (`fail`) applies. A manual directory
+	// entry alone provides no registration evidence. See [registration
+	// reasons](/transaction-monitoring/travel-rule#essential-checks). LEI reasons
+	// include no_lei, no_gleif_record, gleif_lei_unknown, gleif_other_lei,
+	// gleif_entity_inactive, gleif_lei_not_issued, gleif_name_mismatch,
+	// gleif_country_mismatch and gleif_consistent. Licence reasons include
+	// no_licence_record and no_authorisation_date. A missing domain gives
+	// no_domain.
 	Reason string `json:"reason"`
 
 	// One-line English explanation.
@@ -2592,8 +2595,9 @@ type TravelRuleSettingsDetail struct {
 	ConfirmationTimeoutHours int64 `json:"confirmation_timeout_hours"`
 
 	// What happens to the underlying transaction when a transfer expires. Default
-	// HOLD. sunrise_policy and non_responsive_policy take precedence when they
-	// apply and are set.
+	// HOLD. A transaction that was already declined, or that a reviewer has
+	// decided, keeps its status. sunrise_policy and non_responsive_policy take
+	// precedence when they apply and are set.
 	TimeoutOutcome TravelRuleSettingsDetailTimeoutOutcome `json:"timeout_outcome"`
 
 	// Decimal string, in your application's default currency. Minimum transfer
@@ -2755,8 +2759,10 @@ const (
 )
 
 // TravelRuleSettingsDetailTimeoutOutcome: What happens to the underlying
-// transaction when a transfer expires. Default HOLD. sunrise_policy and
-// non_responsive_policy take precedence when they apply and are set.
+// transaction when a transfer expires. Default HOLD. A transaction that was
+// already declined, or that a reviewer has decided, keeps its status.
+// sunrise_policy and non_responsive_policy take precedence when they apply and
+// are set.
 //
 // TravelRuleSettingsDetailTimeoutOutcome is a string with known values below.
 // The set is open: other values may appear and never cause an error.
