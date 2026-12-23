@@ -18700,7 +18700,9 @@ type SessionsUploadKYBDocumentsParams struct {
 	// protected PDF, empty for any other file.
 	DocumentPasswords Opt[[]string] `json:"document_passwords"`
 
-	// Required document group this upload answers.
+	// Required document group this upload answers. For Australian companies (AU)
+	// only, set document_group=COMPANY_DETAILS while that group is pending to file
+	// a REGISTRY_EXCERPT there.
 	DocumentGroup Opt[SessionsUploadKYBDocumentsParamsDocumentGroup] `json:"document_group"`
 
 	// Locale used to translate the response of the next step.
@@ -18717,7 +18719,9 @@ func (r SessionsUploadKYBDocumentsParams) MarshalJSON() ([]byte, error) {
 }
 
 // SessionsUploadKYBDocumentsParamsDocumentGroup: Required document group this
-// upload answers.
+// upload answers. For Australian companies (AU) only, set
+// document_group=COMPANY_DETAILS while that group is pending to file a
+// REGISTRY_EXCERPT there.
 //
 // SessionsUploadKYBDocumentsParamsDocumentGroup is a string with known values
 // below. The set is open: other values may appear and never cause an error.
