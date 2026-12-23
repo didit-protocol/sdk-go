@@ -741,10 +741,12 @@ type TransactionsCreateParams struct {
 	NetworkSnapshot Opt[TransactionsCreateParamsNetworkSnapshot] `json:"network_snapshot"`
 
 	// Per-transaction override for crypto blockchain analytics screening. When
-	// `true`, crypto screening is performed regardless of the application default.
-	// When `false`, crypto screening is skipped even if enabled in the application
-	// settings. When omitted or `null`, the application-level default configured in
-	// the Console is used. Crypto screening requires
+	// `true`, the transaction is screened even if transaction monitoring is off for
+	// the application. When `false`, the regular crypto screening is skipped. When
+	// omitted or `null`, the transaction is screened when transaction monitoring is
+	// on. Sandbox applications never screen wallets. Travel Rule VASP attribution
+	// has its own setting, which this field does not control; it is charged only
+	// when it makes a new, successful wallet lookup. Crypto screening requires
 	// `transaction_details.direction`, `currency_kind: "crypto"`, a chain/currency,
 	// and the wallet address selected by the direction: inbound pre-transfer
 	// screening uses `counterparty.payment_method.account_id`, inbound
@@ -1383,8 +1385,9 @@ type TransactionDetail struct {
 	// flip them to `IN_REVIEW`/`DECLINED` synchronously.
 	Status TransactionDetailStatus `json:"status"`
 
-	// How the record originated: `LIVE` for transactions submitted through the API
-	// or SDK, `IMPORTED` for transactions loaded through the console import.
+	// How the record originated: `LIVE` for transactions submitted directly through
+	// the API or SDK, `IMPORTED` for transactions loaded by an import job, from the
+	// console or the import API.
 	Source TransactionDetailSource `json:"source"`
 
 	// Transaction amount as a decimal string with trailing zeros stripped (e.g.
@@ -1560,8 +1563,8 @@ const (
 )
 
 // TransactionDetailSource: How the record originated: `LIVE` for transactions
-// submitted through the API or SDK, `IMPORTED` for transactions loaded through
-// the console import.
+// submitted directly through the API or SDK, `IMPORTED` for transactions loaded
+// by an import job, from the console or the import API.
 //
 // TransactionDetailSource is a string with known values below. The set is open:
 // other values may appear and never cause an error.
