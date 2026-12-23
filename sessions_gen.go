@@ -5555,7 +5555,15 @@ type SessionDecisionIDVerifications struct {
 	// Cyrillic-labelled field whose OCR value came back in Latin homoglyphs) is
 	// skipped. When `preferred_characters` is `latin` but the document only carries
 	// non-Latin text, Didit transliterates the extracted values and exposes
-	// `first_name_latin` / `last_name_latin` / etc. as a fallback.
+	// `first_name_latin` / `last_name_latin` / etc. as a fallback. Documents that
+	// print the holder's parents add `father_name`/`mother_name` when each parent
+	// is labelled, `parent_1_name`/`parent_2_name` when they are not, or
+	// `parents_names` when they were read as a single text, plus the matching
+	// `*_document_number` when it is printed, and
+	// `legal_representative_name`/`legal_representative_document_number` for a
+	// minor's legal representative. These keys are absent when the document does
+	// not print them, and the names (the legal representative's too) are `null`
+	// when the workflow returns `extra_fields` but not `last_name`.
 	ExtraFields SessionDecisionIDVerificationsExtraFields `json:"extra_fields"`
 
 	// Parsed Machine-Readable Zone (MRZ) fields extracted from the document. `null`
@@ -6007,7 +6015,15 @@ const (
 // Cyrillic-labelled field whose OCR value came back in Latin homoglyphs) is
 // skipped. When `preferred_characters` is `latin` but the document only carries
 // non-Latin text, Didit transliterates the extracted values and exposes
-// `first_name_latin` / `last_name_latin` / etc. as a fallback.
+// `first_name_latin` / `last_name_latin` / etc. as a fallback. Documents that
+// print the holder's parents add `father_name`/`mother_name` when each parent
+// is labelled, `parent_1_name`/`parent_2_name` when they are not, or
+// `parents_names` when they were read as a single text, plus the matching
+// `*_document_number` when it is printed, and
+// `legal_representative_name`/`legal_representative_document_number` for a
+// minor's legal representative. These keys are absent when the document does
+// not print them, and the names (the legal representative's too) are `null`
+// when the workflow returns `extra_fields` but not `last_name`.
 type SessionDecisionIDVerificationsExtraFields struct {
 	DlCategories []string `json:"dl_categories"`
 	BloodGroup   string   `json:"blood_group"`

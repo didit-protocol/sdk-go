@@ -541,7 +541,14 @@ type IDVerificationVerifyResponseIDVerification struct {
 
 	// Document-specific extras that have no dedicated column (e.g.
 	// `first_surname`/`second_surname` on Spanish IDs, license classes on driving
-	// licenses).
+	// licenses). Documents that print the holder's parents add
+	// `father_name`/`mother_name` when each parent is labelled,
+	// `parent_1_name`/`parent_2_name` when they are not, or `parents_names` when
+	// they were read as a single text, plus the matching `*_document_number` when
+	// it is printed, and
+	// `legal_representative_name`/`legal_representative_document_number` for a
+	// minor's legal representative. A key is absent when the document does not
+	// print it.
 	ExtraFields map[string]any `json:"extra_fields"`
 
 	// Parsed machine-readable zone. An **empty object** (`{}`) when the document
