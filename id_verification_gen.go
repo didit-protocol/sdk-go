@@ -870,9 +870,6 @@ type IDVerificationVerifyResponseIDVerificationBarcodes struct {
 	// Decoded payload.
 	Data string `json:"data"`
 
-	// Raw (undecoded) payload, when different.
-	DataRaw string `json:"data_raw"`
-
 	// `front` or `back`.
 	Side string `json:"side"`
 
