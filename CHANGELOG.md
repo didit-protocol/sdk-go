@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.83.0](https://github.com/didit-protocol/sdk-go/compare/v1.82.0...v1.83.0) (2026-12-23)
+
+
+### Features
+
+* **spec:** sync API spec 2026-12-23 ([1542225](https://github.com/didit-protocol/sdk-go/commit/154222533b0ece03112cfc6f1cc6546197a84df9))
+
 ## [1.82.0](https://github.com/didit-protocol/sdk-go/compare/v1.81.0...v1.82.0) (2026-12-22)
 
 
