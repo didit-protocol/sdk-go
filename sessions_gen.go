@@ -14517,7 +14517,9 @@ type BiometricRetention struct {
 	// and the state that issued the ID document. The IP, the ID document and an
 	// address on its own count only when the workflow captures a face. A document
 	// read by the ID Verification API also counts when its request is saved
-	// (`save_api_request`), for everything with the same `vendor_data`.
+	// (`save_api_request`), for everything with the same `vendor_data`. When your
+	// verifications show that one `vendor_data` is used for several people, a
+	// session that no state covers itself gets no state from the others.
 	Jurisdictions []string `json:"jurisdictions"`
 
 	// The scheduled deletion date of the live biometric data (face images and
