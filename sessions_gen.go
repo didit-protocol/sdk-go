@@ -1469,7 +1469,10 @@ func (r *SessionsService) UpdatePOAData(ctx context.Context, sessionID string, p
 // session re-finalizes within the same request. `KYB_REGISTRY` and
 // `KYB_KEY_PEOPLE` cannot be resubmitted directly: resubmit the relevant child
 // KYC sessions instead and the parent business session recomputes
-// automatically.
+// automatically. When the person chose to verify without biometrics (Quebec,
+// `biometric_consent.status: "alternative_selected"`), only steps that take no
+// face can be resubmitted: naming a face step, or an ID step that accepts no
+// document, returns `400`.
 //
 // Every call that changes the status fires the `status.updated`
 // [webhook](/integration/webhooks) once the change commits and appends an
@@ -5635,7 +5638,10 @@ type SessionDecisionIDVerifications struct {
 	ExtractedData map[string]any `json:"extracted_data"`
 
 	// Data read from the document's barcodes. Empty when the document has none or
-	// none was read.
+	// none was read. When the person refused biometrics (`biometric_consent.status`
+	// is `declined` or `alternative_selected`), each barcode keeps its `type`,
+	// `position` and `side`, and its `data` is an empty string: on some documents
+	// the code holds the person's photo.
 	Barcodes []map[string]any `json:"barcodes"`
 
 	// Whether the capture requested the forgery check. If `false`, the caller
