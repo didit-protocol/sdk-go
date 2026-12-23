@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.84.0](https://github.com/didit-protocol/sdk-go/compare/v1.83.0...v1.84.0) (2026-12-23)
+
+
+### Features
+
+* **spec:** sync API spec 2026-12-23 ([b3b3890](https://github.com/didit-protocol/sdk-go/commit/b3b389078dfed1a8afe7b6abfbba7361c6e74a19))
+
+
+### API changes that can break typed code
+
+* **spec:** `POST /v3/id-verification/` response `id_verification.barcodes[].data_raw`: removed ([b3b3890](https://github.com/didit-protocol/sdk-go/commit/b3b389078dfed1a8afe7b6abfbba7361c6e74a19))
+
 ## [1.83.0](https://github.com/didit-protocol/sdk-go/compare/v1.82.0...v1.83.0) (2026-12-23)
 
 
