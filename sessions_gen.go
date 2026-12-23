@@ -5597,7 +5597,12 @@ type SessionDecisionIDVerifications struct {
 	Warnings []SessionDecisionIDVerificationsWarnings `json:"warnings"`
 
 	// Matching documents found during duplicate/blocklist detection (up to 5
-	// matches)
+	// matches). Blocklisted documents come first, then documents from `Approved`
+	// sessions, then the most recent ones. When more than 5 documents match, the
+	// ones at the end of that order are left out. The order and each `status` are
+	// those of the moment the check ran. Reports saved before this change (December
+	// 2026) list blocklisted documents first and then the most recent ones,
+	// whatever their status.
 	Matches []SessionDecisionIDVerificationsMatches `json:"matches"`
 
 	// Document-liveness scores per fraud type, reported whether or not a warning
@@ -6543,7 +6548,12 @@ type SessionDecisionIDVerificationsWarnings struct {
 	// arrived in; reasons Didit derived on its own servers are kept before reasons
 	// the client reported. A warning keeps the values it already holds when later
 	// reports add more. `records` is the number of reports that raised the risk,
-	// stored or not, and is not limited.
+	// stored or not, and is not limited. `POSSIBLE_DUPLICATED_USER` carries
+	// `{duplicated_session_id, duplicated_session_number, api_service}`, the one
+	// duplicate session named: a session that was `Approved` when the check ran if
+	// there is one, otherwise the most recent. Reports saved before this change
+	// (December 2026) always name the most recent. `matches` lists every one of
+	// them, up to 5.
 	AdditionalData map[string]any `json:"additional_data"`
 
 	// Type of log: information, warning, or error
@@ -14341,7 +14351,12 @@ type SessionDecisionBiometricConsent struct {
 
 	// Jurisdictions whose biometric law covers the person: US states as USPS codes
 	// (for example `IL`), and `CA-QC` for Quebec. `US` when the evidence places the
-	// person in the US but no state is known. Empty when none applies.
+	// person in the US but no state is known. Empty when none applies. More than
+	// one can be listed, and the shortest limit among them applies. Each of these
+	// counts: `user_state`; the US address in `expected_details`, when no
+	// `user_state` is sent or `biometric_consent` is sent; the person's IP; and the
+	// state that issued the ID document. The IP, the ID document and an address on
+	// its own count only when the workflow captures a face.
 	Jurisdictions []string `json:"jurisdictions"`
 
 	// The shortest biometric retention limit, in months, among `jurisdictions`.
@@ -14479,7 +14494,14 @@ const (
 // to be deleted.
 type BiometricRetention struct {
 	// Codes of the US states whose biometric rules set a deletion limit for this
-	// person (`US` when the state is unknown). Empty when none applies.
+	// person (`US` when the state is unknown). Empty when none applies. More than
+	// one can be listed, and the shortest limit among them applies to `deletes_at`.
+	// Each of these counts: `user_state`; the US address in `expected_details`,
+	// when no `user_state` is sent or `biometric_consent` is sent; the person's IP;
+	// and the state that issued the ID document. The IP, the ID document and an
+	// address on its own count only when the workflow captures a face. A document
+	// read by the ID Verification API also counts when its request is saved
+	// (`save_api_request`), for everything with the same `vendor_data`.
 	Jurisdictions []string `json:"jurisdictions"`
 
 	// The scheduled deletion date of the live biometric data (face images and
