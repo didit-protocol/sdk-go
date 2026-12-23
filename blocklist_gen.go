@@ -23,11 +23,16 @@ type BlocklistService struct {
 // takes the session's most recent record, flags it as blocklisted and adds an
 // entry linked to the session to the matching system blocklist (`added_by:
 // "api"`), so new sessions with a matching face, document number, phone number
-// or email address are declined. Every selected item is checked first, so if
-// one is missing nothing is blocklisted; repeating the call for an item already
-// listed keeps its single entry and refreshes `blocklisted_at`. The session
-// itself and sessions that already finished are not changed. A scoped API key
-// needs `workflows: write`.
+// or email address are declined. A face is banned through the face template the
+// session stored. If the session has no searchable face template, the call
+// returns `400` with a `blocklist_face` reason and nothing is blocklisted,
+// including the other types in the same call: to block that person, add a photo
+// of their face to the face blocklist instead. While the template is still
+// being written, the call returns `503`: repeat the same request. Every
+// selected item is checked first, so if one is missing nothing is blocklisted;
+// repeating the call for an item already listed keeps its single entry and
+// refreshes `blocklisted_at`. The session itself and sessions that already
+// finished are not changed. A scoped API key needs `workflows: write`.
 //
 //	POST /v3/blocklist/add/
 func (r *BlocklistService) Add(ctx context.Context, params BlocklistAddParams, opts ...option.RequestOption) (*BlocklistAddResponse, error) {
