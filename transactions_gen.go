@@ -2197,8 +2197,10 @@ type TransactionTravelRule struct {
 	// masked until ownership is confirmed.
 	BeneficiaryData map[string]any `json:"beneficiary_data"`
 
-	// The name comparison that decided the transfer (score and strictness). Null
-	// until one ran. The compared names are masked together with the parties.
+	// `matched` tells you whether the names matched. When another organization
+	// supplies the name for comparison, you receive only `matched`. Comparisons
+	// against your own records can include `score` and other details. `name_match`
+	// is null until a comparison runs.
 	NameMatch map[string]any      `json:"name_match"`
 	DataMatch TravelRuleDataMatch `json:"data_match"`
 
@@ -2754,8 +2756,10 @@ type TransactionListTravelRule struct {
 	// masked until ownership is confirmed.
 	BeneficiaryData map[string]any `json:"beneficiary_data"`
 
-	// The name comparison that decided the transfer (score and strictness). Null
-	// until one ran. The compared names are masked together with the parties.
+	// `matched` tells you whether the names matched. When another organization
+	// supplies the name for comparison, you receive only `matched`. Comparisons
+	// against your own records can include `score` and other details. `name_match`
+	// is null until a comparison runs.
 	NameMatch map[string]any      `json:"name_match"`
 	DataMatch TravelRuleDataMatch `json:"data_match"`
 
