@@ -14456,16 +14456,17 @@ const (
 	SessionDecisionBiometricConsentVerificationModeNonBiometricAlternative SessionDecisionBiometricConsentVerificationMode = "non_biometric_alternative"
 )
 
-// BiometricRetention: When the live biometric data of this session is deleted.
+// BiometricRetention: When the live biometric data of this session is scheduled
+// to be deleted.
 type BiometricRetention struct {
 	// Codes of the US states whose biometric rules set a deletion limit for this
 	// person (`US` when the state is unknown). Empty when none applies.
 	Jurisdictions []string `json:"jurisdictions"`
 
-	// The date the live biometric data (face images and templates) of this session
-	// is deleted, from your application's retention setting and, where one applies,
-	// the legal limit for the person's jurisdiction. `null` when no date applies
-	// yet.
+	// The scheduled deletion date of the live biometric data (face images and
+	// templates) of this session, from your application's retention setting and,
+	// where one applies, the legal limit for the person's jurisdiction. `null` when
+	// no date applies yet.
 	DeletesAt time.Time `json:"deletes_at"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
