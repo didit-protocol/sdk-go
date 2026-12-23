@@ -824,12 +824,15 @@ type IDVerificationVerifyResponseIDVerificationWarnings struct {
 	// Feature that raised the warning. Always `ID_VERIFICATION` on this endpoint.
 	Feature IDVerificationVerifyResponseIDVerificationWarningsFeature `json:"feature"`
 
-	// Extra context for some risks (e.g. `POSSIBLE_DUPLICATED_USER` includes
-	// `duplicated_session_id`); `null` for most. `DOCUMENT_SIDES_MISMATCH` carries
-	// `{"front_back_holder_names_differ": true}` when the names printed on the two
-	// sides share no word; that evidence never contains either name.
+	// Extra context for some risks; `null` for most. `DOCUMENT_SIDES_MISMATCH`
+	// carries `{"front_back_holder_names_differ": true}` when the names printed on
+	// the two sides share no word; that evidence never contains either name.
 	// `DATA_INCONSISTENT` carries `mismatched_fields` (the field names) and what
-	// each side printed under `front` and `back`.
+	// each side printed under `front` and `back`. `POSSIBLE_DUPLICATED_USER`
+	// carries `{duplicated_session_id, duplicated_session_number, api_service}`,
+	// the one duplicate session named: a session that was `Approved` when the check
+	// ran if there is one, otherwise the most recent. Reports saved before this
+	// change (December 2026) always name the most recent.
 	AdditionalData map[string]any `json:"additional_data"`
 
 	// Severity. `error` warnings drive `status` to `Declined`; without one,
