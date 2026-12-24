@@ -264,6 +264,15 @@ func (r *SessionsService) CancelFeatureOverride(ctx context.Context, sessionID s
 // `expected_details.registry_country` or `vendor_data` respectively. A KYB
 // workflow without a company registry step skips the check.
 //
+// **Connected app keys:** a connected app's key with `can_create_sessions:
+// true` may create a session without write access to sessions. It gets `403`
+// when the request would reuse a pending session instead of creating one. The
+// `201` response, and its idempotent replay, returns the new session's own
+// `url` and `session_token` and the `signing_url` of each co-signer the request
+// created; other credentials come back as `null`. To repeat a request with the
+// same `Idempotency-Key`, use the same connected app key: a newer one gets
+// `409` `idempotency_key_reused`.
+//
 //	POST /v3/session/
 func (r *SessionsService) Create(ctx context.Context, params SessionsCreateParams, opts ...option.RequestOption) (*SessionsCreateResponse, error) {
 	res := new(SessionsCreateResponse)
@@ -3889,7 +3898,9 @@ type SignatureSigner struct {
 	InviteSentAt time.Time `json:"invite_sent_at"`
 
 	// The session link with `?signer={token}`. This signer's link only. Not
-	// returned to an API key without **Sessions** write access.
+	// returned to an API key without **Sessions** write access, except a connected
+	// app's key with `can_create_sessions: true`, which receives it for each
+	// co-signer its request created.
 	SigningURL string `json:"signing_url"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown

@@ -157,7 +157,11 @@ type AccountApplicationsService struct {
 // Create an application inside an organization, in the data location you choose
 // (`data_location`, the European Union by default; it can't be changed
 // afterwards). The response includes `api_key`; persist it now (recoverable via
-// GET). Requires owner/admin JWT.
+// GET). A connected app receives a short-lived key in `api_key` instead, which
+// it must not store (see the `Application` schema). If a request from a
+// connected app contains rotate_secret, rotate_secret_key or
+// revoke_previous_secret, with any value, the API returns 403 and makes no
+// changes. Requires owner/admin JWT.
 //
 // Set initiate_login_uri to your HTTPS sign-in page on the exact website_url
 // hostname, or an empty string to disable admin-sent sign-in links. Changing
@@ -205,10 +209,11 @@ func (r *AccountApplicationsService) ListAutoPaging(ctx context.Context, orgID s
 // Retrieve: Get Application Credentials.
 //
 // Read one application's full record including `client_id` and `api_key`. Use
-// this to recover a lost `api_key`. An MCP token (a "Log in with Didit" grant,
-// `token_use` `mcp`) also needs the `didit:management` scope, which carries the
-// `applications` resource; a grant limited to `didit:verification` is refused
-// with 403 before the application is read.
+// this to recover a lost `api_key`. A connected app reads a short-lived key
+// here: read it each time it needs one and never store it. An MCP token (a "Log
+// in with Didit" grant, `token_use` `mcp`) also needs the `didit:management`
+// scope, which carries the `applications` resource; a grant limited to
+// `didit:verification` is refused with 403 before the application is read.
 //
 //	GET /organizations/me/{org_id}/applications/{app_id}/
 func (r *AccountApplicationsService) Retrieve(ctx context.Context, orgID string, appID string, opts ...option.RequestOption) (*Application, error) {
@@ -221,12 +226,16 @@ func (r *AccountApplicationsService) Retrieve(ctx context.Context, orgID string,
 
 // Update: Update Application.
 //
-// Update application metadata (name, URLs, redirect URIs). `api_key` and
-// `client_id` are never rotated. `products` is read-only: a `products` key in
-// the body is ignored. `data_location` can't be changed after the application
-// is created, except once on the live application created with your
-// organization, while it is unused (see the request body). Requires owner/admin
-// JWT.
+// Update application metadata (name, URLs, redirect URIs). The application's
+// own `api_key` and `client_id` are never rotated. A connected app receives a
+// short-lived key in `api_key` instead, which it must not store (see the
+// `Application` schema). If a request from a connected app contains
+// rotate_secret, rotate_secret_key or revoke_previous_secret, with any value,
+// the API returns 403 and makes no changes. `products` is read-only: a
+// `products` key in the body is ignored. `data_location` can't be changed after
+// the application is created, except once on the live application created with
+// your organization, while it is unused (see the request body). Requires
+// owner/admin JWT.
 //
 // Set initiate_login_uri to your HTTPS sign-in page on the exact website_url
 // hostname, or an empty string to disable admin-sent sign-in links. Changing
@@ -555,10 +564,11 @@ func (r ApplicationCreateRequest) MarshalJSON() ([]byte, error) {
 	return marshalParams(r)
 }
 
-// Application: Full application record. `uuid`, `client_id`, and `api_key`
-// never change after creation. `data_location` doesn't either, except once on
-// the live application created with your organization, before it is used (see
-// the update request).
+// Application: Full application record. `uuid`, `client_id`, and the
+// application's own `api_key` never change after creation. A connected app
+// reads a short-lived key in `api_key` instead (see `api_key`). `data_location`
+// doesn't either, except once on the live application created with your
+// organization, before it is used (see the update request).
 type Application struct {
 	// Application UUID. Use as `{app_id}` in subsequent calls.
 	UUID string `json:"uuid"`
@@ -577,6 +587,18 @@ type Application struct {
 	// `_`). Keys created before this format have no prefix and keep working
 	// unchanged. For 72 hours after you recovered your account, list, retrieve and
 	// update return an empty string here instead of the key.
+	//
+	// **Connected apps.** When the caller is a connected app (a "Log in with Didit"
+	// grant, `token_use` `mcp`), this field carries a short-lived key made for that
+	// connection, starting with `didit_cak_`. It works as `x-api-key` on the
+	// verification API for at most 60 seconds, and never longer than the access
+	// token it was read with: it ends when that token is refreshed or revoked. It
+	// holds only what your role allows within the scopes you approved, and it stops
+	// working as soon as the app is disconnected or you lose access to the
+	// organization or the application. When the connection cannot receive a key,
+	// the field is an empty string. Read it each time you need it, use it straight
+	// away, and never store it. Console sessions and programmatic sign-in tokens
+	// read the application's own key.
 	APIKey string `json:"api_key"`
 
 	// Website or app URL associated with this application.
