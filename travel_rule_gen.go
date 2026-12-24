@@ -5436,9 +5436,10 @@ func (r TravelRuleWalletAddressesLookupParams) MarshalJSON() ([]byte, error) {
 // TravelRuleWalletLookup is a response object.
 type TravelRuleWalletLookup struct {
 	// `book`: the wallet is in your address book (`entry_id`). `didit`: exactly one
-	// other Didit participant has proven ownership of it (`vasp_name`,
-	// `proof_state`). `ambiguous`: more than one other participant has proven it,
-	// so nothing about them is returned. `none`: no match.
+	// other Didit participant has proven ownership of it (`proof_state`).
+	// `vasp_name` and `vasp_name_confirmed` come with it only when Didit can show
+	// that company's name. `ambiguous`: more than one other participant has proven
+	// it, so nothing about them is returned. `none`: no match.
 	Match TravelRuleWalletLookupMatch `json:"match"`
 
 	// Always `false`: no public directory is searched.
@@ -5447,9 +5448,14 @@ type TravelRuleWalletLookup struct {
 	// Your address book entry. Only with `match: book`.
 	EntryID string `json:"entry_id"`
 
-	// Legal name of the participant that proved the wallet. Only with `match:
-	// didit`.
+	// Company name of the participant that proved the wallet. Only with `match:
+	// didit` when Didit can display a company name; omitted when the name is
+	// withheld.
 	VASPName string `json:"vasp_name"`
+
+	// Whether Didit confirmed `vasp_name` (`true`) or the participant supplied it
+	// (`false`). Only present alongside `vasp_name`.
+	VASPNameConfirmed bool `json:"vasp_name_confirmed"`
 
 	// Only with `match: didit`.
 	ProofState TravelRuleWalletLookupProofState `json:"proof_state"`
@@ -5466,9 +5472,10 @@ func (r *TravelRuleWalletLookup) UnmarshalJSON(data []byte) error {
 
 // TravelRuleWalletLookupMatch: `book`: the wallet is in your address book
 // (`entry_id`). `didit`: exactly one other Didit participant has proven
-// ownership of it (`vasp_name`, `proof_state`). `ambiguous`: more than one
-// other participant has proven it, so nothing about them is returned. `none`:
-// no match.
+// ownership of it (`proof_state`). `vasp_name` and `vasp_name_confirmed` come
+// with it only when Didit can show that company's name. `ambiguous`: more than
+// one other participant has proven it, so nothing about them is returned.
+// `none`: no match.
 //
 // TravelRuleWalletLookupMatch is a string with known values below. The set is
 // open: other values may appear and never cause an error.

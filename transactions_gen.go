@@ -4441,7 +4441,9 @@ type TravelRuleMessage struct {
 	Direction TravelRuleMessageDirection `json:"direction"`
 
 	// Who wrote it on its own side: a console user's email or an API key label, or
-	// the other VASP's name.
+	// the other VASP's name. On the public pickup portal, a message from the
+	// sending VASP carries that company's name instead of the person or API key, or
+	// an empty string when its company name is withheld.
 	Author string `json:"author"`
 	Body   string `json:"body"`
 
@@ -4494,8 +4496,9 @@ type TravelRuleMessageAttachment struct {
 	Label string `json:"label"`
 	Note  string `json:"note"`
 
-	// Who attached it. In the pickup portal, a file you sent shows your VASP name,
-	// never the person or API key behind it.
+	// Who attached it. On the public pickup portal, a file from the sending VASP
+	// shows that company's name, never the person or API key behind it, or an empty
+	// string when its company name is withheld.
 	UploadedBy string                             `json:"uploaded_by"`
 	CreatedAt  time.Time                          `json:"created_at"`
 	Files      []TravelRuleMessageAttachmentFiles `json:"files"`
