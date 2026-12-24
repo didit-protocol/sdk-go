@@ -72,7 +72,7 @@ func TestSessionsCancelFeatureOverride(t *testing.T) {
 }
 
 func TestSessionsCreate(t *testing.T) {
-	client, mock := newMockClient(t, 201, "application/json", `{"session_id":"11111111-2222-3333-4444-555555555555","session_number":43762,"session_token":"sample-session-token","url":"https://verify.didit.me/en/session/3FaJ9wLqX2Mz","vendor_data":"user-123","metadata":{"user_type":"premium","account_id":"ABC123"},"status":"Not Started","workflow_id":"11111111-2222-3333-4444-555555555555","workflow_version":3,"callback":"https://example.com/verification/callback"}`)
+	client, mock := newMockClient(t, 201, "application/json", `{"session_id":"11111111-2222-3333-4444-555555555555","reused":false,"session_number":43762,"session_token":"sample-session-token","url":"https://verify.didit.me/en/session/3FaJ9wLqX2Mz","vendor_data":"user-123","metadata":{"user_type":"premium","account_id":"ABC123"},"status":"Not Started","workflow_id":"11111111-2222-3333-4444-555555555555","workflow_version":3,"callback":"https://example.com/verification/callback"}`)
 	var params didit.SessionsCreateParams
 	mustUnmarshal(t, `{"workflow_id":"11111111-2222-3333-4444-555555555555","vendor_data":"user-123","callback":"https://example.com/verification/callback","callback_method":"both","metadata":{"user_type":"premium","account_id":"ABC123"},"language":"en","contact_details":{"email":"john.doe@example.com","send_notification_emails":true,"email_lang":"en","phone":"+14155552671"},"expected_details":{"first_name":"John","last_name":"Doe","date_of_birth":"1990-05-15","nationality":"USA","id_country":"USA","expected_document_types":["P","ID"]}}`, &params)
 	res, err := client.Sessions.Create(context.Background(), params)
@@ -83,7 +83,7 @@ func TestSessionsCreate(t *testing.T) {
 	req.expect(t, "POST", "/v3/session/")
 	req.expectAPIKey(t)
 	req.expectJSON(t, `{"workflow_id":"11111111-2222-3333-4444-555555555555","vendor_data":"user-123","callback":"https://example.com/verification/callback","callback_method":"both","metadata":{"user_type":"premium","account_id":"ABC123"},"language":"en","contact_details":{"email":"john.doe@example.com","send_notification_emails":true,"email_lang":"en","phone":"+14155552671"},"expected_details":{"first_name":"John","last_name":"Doe","date_of_birth":"1990-05-15","nationality":"USA","id_country":"USA","expected_document_types":["P","ID"]}}`)
-	expectFields(t, res.JSON, []string{"session_id", "session_number", "session_token", "url", "vendor_data", "metadata", "status", "callback", "workflow_id", "workflow_version"})
+	expectFields(t, res.JSON, []string{"session_id", "reused", "session_number", "session_token", "url", "vendor_data", "metadata", "status", "callback", "workflow_id", "workflow_version"})
 }
 
 func TestSessionsCreateKYBPartyDraft(t *testing.T) {
