@@ -1994,7 +1994,7 @@ func (r *SessionsSignaturesService) DownloadEvidence(ctx context.Context, sessio
 // DownloadFieldImage: Download a signature image.
 //
 // Download the signature or initials a signer applied to a field, as PNG. Use
-// the `image_url` of the field in `signatures[].documents[].fields[]`. Your
+// the `image_file` of the field in `signatures[].documents[].fields[]`. Your
 // custom-access API key needs **Sessions** read, **Media** read and
 // **Decisions** read.
 //
@@ -9807,8 +9807,8 @@ type SignatureResult struct {
 	Timestamp SignatureResultTimestamp   `json:"timestamp"`
 	Documents []SignatureResultDocuments `json:"documents"`
 
-	// The signature and initials the signer adopted for signature and initials
-	// fields. `null` until the signer adopts one.
+	// Never returned. Read each signature or initials in
+	// `documents[].fields[].value`.
 	AdoptedSignature SignatureResultAdoptedSignature `json:"adopted_signature"`
 
 	// When the signer agreed, on the review screen, to sign the documents
@@ -9961,9 +9961,10 @@ type SignatureResultSigner struct {
 	// The KYC session that verified the signer.
 	IdentitySessionID string `json:"identity_session_id"`
 
-	// How the signer's name was supplied: `verified` (from the ID checked in the
-	// session), `declared` (typed by the signer), or `sender` (given by the sender
-	// on a co-signing request).
+	// Simple level only: how the signer's name was supplied. `verified` (from the
+	// ID checked in the session), `declared` (typed by the signer), or `sender`
+	// (given by the sender on a co-signing request). Advanced and Qualified
+	// signatures always use the verified name and don't return this field.
 	NameSource SignatureResultSignerNameSource `json:"name_source"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
@@ -9986,9 +9987,11 @@ const (
 	SignatureResultSignerCapacityCompany SignatureResultSignerCapacity = "company"
 )
 
-// SignatureResultSignerNameSource: How the signer's name was supplied:
-// `verified` (from the ID checked in the session), `declared` (typed by the
-// signer), or `sender` (given by the sender on a co-signing request).
+// SignatureResultSignerNameSource: Simple level only: how the signer's name was
+// supplied. `verified` (from the ID checked in the session), `declared` (typed
+// by the signer), or `sender` (given by the sender on a co-signing request).
+// Advanced and Qualified signatures always use the verified name and don't
+// return this field.
 //
 // SignatureResultSignerNameSource is a string with known values below. The set
 // is open: other values may appear and never cause an error.
@@ -10174,7 +10177,7 @@ type SignatureResultDocuments struct {
 	// document](/sessions-api/electronic-signature/download-signed-document).
 	SignedFile string `json:"signed_file"`
 
-	// `fields` for a document with fields, `read_and_agree` for a document without.
+	// Never returned. `fields` is empty for a document without fields.
 	Mode SignatureResultDocumentsMode `json:"mode"`
 
 	// `pdf`, or `docx` for a Word document Didit converted to PDF.
@@ -10212,8 +10215,8 @@ const (
 	SignatureResultDocumentsStatusNotReached SignatureResultDocumentsStatus = "not_reached"
 )
 
-// SignatureResultDocumentsMode: `fields` for a document with fields,
-// `read_and_agree` for a document without.
+// SignatureResultDocumentsMode: Never returned. `fields` is empty for a
+// document without fields.
 //
 // SignatureResultDocumentsMode is a string with known values below. The set is
 // open: other values may appear and never cause an error.
@@ -10304,18 +10307,22 @@ type SignatureFieldResult struct {
 	Required bool    `json:"required"`
 
 	// A string for `text`, `email`, `full_name`, `date_signed` and `data`, a
-	// boolean for a `checkbox`, and `true` for an applied signature or initials.
-	// `null` when empty, a `YYYY-MM-DD` string for a `date` field.
+	// `YYYY-MM-DD` string for a `date` field, and a boolean for a `checkbox`. For
+	// an applied signature or initials, an object: `method` (`typed` or `drawn`),
+	// `typed_text` (the name the signer signs under, or its initials, with single
+	// spaces; `null` when drawn), `font` (the handwriting style of a typed one, or
+	// `null`), `image_sha256` and `device` (`phone`, `tablet` or `desktop`). A
+	// typed name is as long as the signer's name. At the Advanced and Qualified
+	// levels it is always the verified name. At the Simple level it is verified
+	// only when `signer.name_source` is `verified`. `null` when empty.
 	Value any `json:"value"`
 
-	// The value as stamped on the page: dates in the field's `date_format`, `Yes`
-	// or `No` for a checkbox, `Signed` for a signature or initials.
+	// The value as text: dates in the field's `date_format`, `Checked` or `Not
+	// checked` for a checkbox, and the typed name or initials for a typed signature
+	// or initials. `null` for a drawn one.
 	DisplayValue string `json:"display_value"`
 
-	// Where the value came from: `signer` (typed, ticked or applied by the signer),
-	// `identity` (the verified ID), `contact` (the verified email or phone),
-	// `company` (the verified company), `session` (`vendor_data`), `metadata`,
-	// `api` (`sign.field_values`) or `signing_time` (the date signed).
+	// Never returned.
 	ValueSource SignatureFieldResultValueSource `json:"value_source"`
 
 	// When the field got its value. `null` while it is empty, and again for a
@@ -10323,12 +10330,18 @@ type SignatureFieldResult struct {
 	// review, until the signer confirms a new code.
 	FilledAt time.Time `json:"filled_at"`
 
-	// Signature and initials only: the path of the applied image. See [Download a
-	// signature image](/sessions-api/electronic-signature/download-field-image).
+	// Never returned. Use `image_file`.
 	ImageURL string `json:"image_url"`
 
-	// `source_empty` when a pre-filled field had no value in the session and
-	// `signature_field_data_missing_action` let the signer sign anyway.
+	// Signature and initials only: the path of the applied image. See [Download a
+	// signature image](/sessions-api/electronic-signature/download-field-image).
+	ImageFile string `json:"image_file"`
+
+	// Why a field filled by Didit has no value: `not_verified` (the identity or
+	// contact was not verified), `not_applicable` (a company field on a person's
+	// own signature), `not_provided` (the source has no value) or
+	// `set_at_confirmation` (a signing date before the signer confirms). Otherwise
+	// `null`.
 	ValueUnavailableReason SignatureFieldResultValueUnavailableReason `json:"value_unavailable_reason"`
 
 	// For `text` fields, the value Didit pre-filled when the attempt started
@@ -10362,11 +10375,7 @@ const (
 	SignatureFieldResultTypeDate       SignatureFieldResultType = "date"
 )
 
-// SignatureFieldResultValueSource: Where the value came from: `signer` (typed,
-// ticked or applied by the signer), `identity` (the verified ID), `contact`
-// (the verified email or phone), `company` (the verified company), `session`
-// (`vendor_data`), `metadata`, `api` (`sign.field_values`) or `signing_time`
-// (the date signed).
+// SignatureFieldResultValueSource: Never returned.
 //
 // SignatureFieldResultValueSource is a string with known values below. The set
 // is open: other values may appear and never cause an error.
@@ -10384,9 +10393,11 @@ const (
 	SignatureFieldResultValueSourceSigningTime SignatureFieldResultValueSource = "signing_time"
 )
 
-// SignatureFieldResultValueUnavailableReason: `source_empty` when a pre-filled
-// field had no value in the session and `signature_field_data_missing_action`
-// let the signer sign anyway.
+// SignatureFieldResultValueUnavailableReason: Why a field filled by Didit has
+// no value: `not_verified` (the identity or contact was not verified),
+// `not_applicable` (a company field on a person's own signature),
+// `not_provided` (the source has no value) or `set_at_confirmation` (a signing
+// date before the signer confirms). Otherwise `null`.
 //
 // SignatureFieldResultValueUnavailableReason is a string with known values
 // below. The set is open: other values may appear and never cause an error.
@@ -10394,15 +10405,16 @@ type SignatureFieldResultValueUnavailableReason string
 
 // Known values of SignatureFieldResultValueUnavailableReason.
 const (
-	SignatureFieldResultValueUnavailableReasonSourceEmpty SignatureFieldResultValueUnavailableReason = "source_empty"
+	SignatureFieldResultValueUnavailableReasonNotVerified       SignatureFieldResultValueUnavailableReason = "not_verified"
+	SignatureFieldResultValueUnavailableReasonNotApplicable     SignatureFieldResultValueUnavailableReason = "not_applicable"
+	SignatureFieldResultValueUnavailableReasonNotProvided       SignatureFieldResultValueUnavailableReason = "not_provided"
+	SignatureFieldResultValueUnavailableReasonSetAtConfirmation SignatureFieldResultValueUnavailableReason = "set_at_confirmation"
 )
 
-// SignatureResultAdoptedSignature: The signature and initials the signer
-// adopted for signature and initials fields. `null` until the signer adopts
-// one.
+// SignatureResultAdoptedSignature: Never returned. Read each signature or
+// initials in `documents[].fields[].value`.
 type SignatureResultAdoptedSignature struct {
-	// `typed`: the verified name in a handwriting style. `drawn`: drawn with a
-	// finger or a mouse.
+	// `typed` or `drawn`.
 	Method SignatureResultAdoptedSignatureMethod `json:"method"`
 
 	// The handwriting style of a typed signature. `null` when drawn.
@@ -10419,8 +10431,7 @@ func (r *SignatureResultAdoptedSignature) UnmarshalJSON(data []byte) error {
 	return unmarshalResponse(data, r, &r.JSON)
 }
 
-// SignatureResultAdoptedSignatureMethod: `typed`: the verified name in a
-// handwriting style. `drawn`: drawn with a finger or a mouse.
+// SignatureResultAdoptedSignatureMethod: `typed` or `drawn`.
 //
 // SignatureResultAdoptedSignatureMethod is a string with known values below.
 // The set is open: other values may appear and never cause an error.
