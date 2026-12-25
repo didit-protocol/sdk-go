@@ -24,15 +24,13 @@ type MonitoringEventsService struct {
 // IP-enriched once per unique public address, and evaluated by your real-time
 // event rules before the response returns; cross-subject and long-window rules
 // run asynchronously (`correlation_pending: true`), and in a sandbox
-// application no rules run. Sandbox events use stored IP data without fetching
-// or refreshing it. If the address is unknown, Didit accepts the event without
-// IP enrichment. `event_id` is the idempotency key: the same `event_id` with
-// the same `event_category`, `action_type`, `occurred_at`,
+// application no rules run. `event_id` is the idempotency key: the same
+// `event_id` with the same `event_category`, `action_type`, `occurred_at`,
 // `subject.vendor_data` and `payload` returns `200` with `idempotent_replay:
 // true` and the stored outcome (other envelope fields are not compared), while
-// different values return `409`. Event ingestion is on by default for every
-// application. While it is switched off, this endpoint returns `403` with
-// `code: event_monitoring_disabled` and stores nothing. A scoped API key needs
+// different values return `409`. Event ingestion is opt-in per application:
+// until it is switched on this endpoint returns `403` with `code:
+// event_monitoring_disabled` and stores nothing. A scoped API key needs
 // `transactions: write`. See [Event
 // ingestion](https://docs.didit.me/transaction-monitoring/events) and [Rules on
 // events](https://docs.didit.me/transaction-monitoring/event-rules); to send
@@ -1702,25 +1700,20 @@ type MonitoringEventsRetrieveEnrichmentMetricsResponse struct {
 	// single-event request is not counted.
 	EventsRejected int64 `json:"events_rejected"`
 
-	// Events whose public IP address was resolved, from the cache or freshly. An
-	// event whose lookup was skipped because the organization could not pay for it
-	// is not counted.
+	// Events whose public IP address was resolved, from the cache or freshly.
 	EnrichmentLookups int64 `json:"enrichment_lookups"`
 
-	// Lookups answered from the cache or from an already stored record.
+	// Lookups answered from the cache.
 	EnrichmentCacheHits int64 `json:"enrichment_cache_hits"`
 
-	// Lookups a remote IP provider answered, either a first lookup or a refresh of
-	// a stored record. Answers from the local fallback database are not counted.
+	// Lookups that needed a fresh resolution of the address.
 	EnrichmentProviderCalls int64 `json:"enrichment_provider_calls"`
 
 	// Low-value telemetry events whose address was not already known. They never
 	// trigger a fresh resolution of their own.
 	EnrichmentSkippedLowValue int64 `json:"enrichment_skipped_low_value"`
 
-	// Addresses whose first stored record these events created, whichever source
-	// answered. Only a first record created by a remote provider is charged
-	// (`event_ip_lookup`).
+	// Addresses that needed a fresh resolution.
 	UniqueIPsSeen int64 `json:"unique_ips_seen"`
 
 	// The `days` value applied after clamping.
@@ -1734,8 +1727,8 @@ type MonitoringEventsRetrieveEnrichmentMetricsResponse struct {
 	// events were ingested.
 	UniqueIPRatio float64 `json:"unique_ip_ratio"`
 
-	// Remote provider lookups per 1000 ingested events, rounded to 2 decimals. Null
-	// when no events were ingested.
+	// Fresh resolutions per 1000 ingested events, rounded to 2 decimals. Null when
+	// no events were ingested.
 	ProviderCallsPer1kEvents float64 `json:"provider_calls_per_1k_events"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown

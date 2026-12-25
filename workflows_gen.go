@@ -192,19 +192,15 @@ type SimpleWorkflowFeature struct {
 	// Feature to run. Use the uppercase values shown here. Required.
 	Feature SimpleWorkflowFeatureFeature `json:"feature"`
 
-	// Feature-specific settings. For `AGE_ESTIMATION`, set
-	// `face_match_score_decline_threshold` (default 30) and
-	// `face_match_score_review_threshold` (default 60) for the ID fallback match.
-	// For `AML`, set `is_aml_adverse_media_enabled` to `false` to skip adverse
-	// media in KYC or KYB sessions. It defaults to `true`. For `QUESTIONNAIRE`,
-	// include `questionnaire_uuid` with the `questionnaire_id` returned by the
-	// questionnaire create endpoint. For `SIGNATURE`, a workflow that goes live
-	// needs a document to sign: set `signature_documents_source` to `session` or
-	// `both` so each session can bring its own, or send `status: "draft"` and add
-	// the documents before you publish. `signature_level: "aes"` is refused with
-	// `aes_not_available` while `signature_availability.aes` is `false` on the
-	// workflow. For `BANK_VERIFICATION`, `bank_countries` is a whitelist: an empty
-	// map offers no bank and runs no check; see [Bank
+	// Feature-specific settings. For `QUESTIONNAIRE`, include `questionnaire_uuid`
+	// with the `questionnaire_id` returned by the questionnaire create endpoint.
+	// For `SIGNATURE`, a workflow that goes live needs a document to sign: set
+	// `signature_documents_source` to `session` or `both` so each session can bring
+	// its own, or send `status: "draft"` and add the documents before you publish.
+	// `signature_level: "aes"` is refused with `aes_not_available` while
+	// `signature_availability.aes` is `false` on the workflow. For
+	// `BANK_VERIFICATION`, `bank_countries` is a whitelist: an empty map offers no
+	// bank and runs no check; see [Bank
 	// Verification](/management-api/workflows/feature-configs#bank-verification)
 	// for every key. The node is accepted only on an account where Bank
 	// Verification is enabled. For `OCR`, `methods` selects which ID Verification
@@ -222,19 +218,7 @@ type SimpleWorkflowFeature struct {
 	// `methods.<ISO3>.wallet.providers` may list a wallet that requires onboarding
 	// (UAE PASS) before Didit activates it for your application, on create and on
 	// update: the workflow keeps it as configured and sessions are offered it only
-	// while it is active. For `OCR`, `document_not_fully_visible_action`
-	// (`DECLINE`, `REVIEW` or `NO_ACTION`, default `NO_ACTION`) is the verdict when
-	// the quality gate finds the document cut off by the frame on the final capture
-	// attempt, as `image_too_blurry_action` is for blur; digital documents are
-	// exempt. Earlier attempts ask the user to retake the photo. For `OCR`, each
-	// `documents_allowed.<ISO3>.<document type>` entry can set `sides` to `1`
-	// (front only) or `2` (front and back). Without `sides`, a document type
-	// captures every side it has, except passports and a few cards that default to
-	// the front only, such as the Indonesian identity card (e-KTP), whose back
-	// carries no identity data; send `sides: 2` to capture their back as well. For
-	// `DATABASE_VALIDATION`, Brazil's CPF and name check is `bra_cpf_name_check`;
-	// `bra_death_check` is its former id and keeps working where it is already
-	// used. Name only one of the two.
+	// while it is active.
 	Config Opt[map[string]any] `json:"config"`
 
 	// Optional internal label for this workflow node.
@@ -341,14 +325,7 @@ type WorkflowDetail struct {
 	// PDF structure analysis. A rule saved under the former paths
 	// `poa.document_metadata.overlay_manipulation.detected` and
 	// `poa.document_metadata.image_anomalies.detected` is returned under these
-	// paths and evaluates the same way. Each feature node's `config` holds the keys
-	// described under `SimpleWorkflowFeature.config` and the [feature configs
-	// reference](/management-api/workflows/feature-configs), for example the OCR
-	// node's `document_not_fully_visible_action` (`DECLINE`, `REVIEW` or
-	// `NO_ACTION`, default `NO_ACTION`). An OCR node that lists
-	// `image_capture_methods_allowed` uses exactly that list, and an empty list
-	// `[]` means camera only. An OCR node that omits the key uses the workflow's
-	// own `image_capture_methods_allowed`.
+	// paths and evaluates the same way.
 	WorkflowGraph map[string]any `json:"workflow_graph"`
 
 	// Enabled features joined with `" + "`, for example `"OCR + LIVENESS"`.

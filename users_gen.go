@@ -469,11 +469,7 @@ type UsersCreateParams struct {
 	// Initial lifecycle status. Defaults to `ACTIVE`.
 	Status Opt[UsersCreateParamsStatus] `json:"status"`
 
-	// Arbitrary JSON object you attach to the user. Defaults to `{}`. If
-	// `metadata.contact` is an object and its `email` is non-empty, it must be a
-	// valid email address, otherwise the request fails with a `400` keyed by
-	// `metadata`. An absent, `null` or empty email, a `contact` that is not an
-	// object and every other key are not checked.
+	// Arbitrary JSON object you attach to the user. Defaults to `{}`.
 	Metadata Opt[map[string]any] `json:"metadata"`
 
 	// Pre-trusted email addresses for this user, e.g. `["john@example.com"]`.
@@ -567,14 +563,7 @@ type UsersCreateResponse struct {
 	// new sessions for this `vendor_data`.
 	Status UsersCreateResponseStatus `json:"status"`
 
-	// Presigned URL of the user's portrait photo (expires after a few hours). When
-	// the portrait comes from an ID document with a stored blurred portrait variant
-	// (`Portrait` in `document_blur_fields_by_country` at capture) and its
-	// workflow, or the application's default workflow for a standalone ID
-	// verification, still blurs `Portrait` when the portrait is recorded, this is
-	// the blurred portrait; otherwise the original image is returned. A portrait
-	// recorded before blurred portraits were returned here can still be the
-	// original.
+	// Presigned URL of the user's portrait photo (expires after a few hours)
 	PortraitImageURL string `json:"portrait_image_url"`
 
 	// Total number of verification sessions for this user
@@ -922,14 +911,7 @@ type UserListItem struct {
 	// new sessions for this `vendor_data`.
 	Status UserListItemStatus `json:"status"`
 
-	// Presigned URL of the user's portrait photo (expires after a few hours). When
-	// the portrait comes from an ID document with a stored blurred portrait variant
-	// (`Portrait` in `document_blur_fields_by_country` at capture) and its
-	// workflow, or the application's default workflow for a standalone ID
-	// verification, still blurs `Portrait` when the portrait is recorded, this is
-	// the blurred portrait; otherwise the original image is returned. A portrait
-	// recorded before blurred portraits were returned here can still be the
-	// original.
+	// Presigned URL of the user's portrait photo (expires after a few hours)
 	PortraitImageURL string `json:"portrait_image_url"`
 
 	// Total number of verification sessions for this user
@@ -1101,14 +1083,7 @@ type UserDetailItem struct {
 	// new sessions for this `vendor_data`.
 	Status UserDetailItemStatus `json:"status"`
 
-	// Presigned URL of the user's portrait photo (expires after a few hours). When
-	// the portrait comes from an ID document with a stored blurred portrait variant
-	// (`Portrait` in `document_blur_fields_by_country` at capture) and its
-	// workflow, or the application's default workflow for a standalone ID
-	// verification, still blurs `Portrait` when the portrait is recorded, this is
-	// the blurred portrait; otherwise the original image is returned. A portrait
-	// recorded before blurred portraits were returned here can still be the
-	// original.
+	// Presigned URL of the user's portrait photo (expires after a few hours)
 	PortraitImageURL string `json:"portrait_image_url"`
 
 	// Total number of verification sessions for this user
@@ -1716,13 +1691,7 @@ type UsersUpdateParams struct {
 	Status Opt[UsersUpdateParamsStatus] `json:"status"`
 
 	// Arbitrary JSON object you attach to the user. **Fully replaces** the existing
-	// metadata on update - merge client-side if you only want to add keys. If
-	// `metadata.contact` is an object and its `email` is non-empty, it must be a
-	// valid email address, otherwise the request fails with a `400` keyed by
-	// `metadata`. An absent, `null` or empty email, a `contact` that is not an
-	// object and every other key are not checked. An invalid email already stored
-	// on the user can be sent back unchanged, so the user stays editable; changing
-	// it to another invalid value is rejected.
+	// metadata on update - merge client-side if you only want to add keys.
 	Metadata Opt[map[string]any] `json:"metadata"`
 
 	// Verified email addresses for this user, e.g. `["john@example.com"]`. Fully

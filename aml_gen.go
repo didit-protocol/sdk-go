@@ -189,13 +189,7 @@ type AMLScreenParams struct {
 
 	// Per-hit cutoff: hits with `match_score` below this are `False Positive`
 	// (excluded from risk assessment); at or above are `Unreviewed` possible
-	// matches. For a company hit, when the screened name exactly equals one of the
-	// record's aliases in any script, `match_score` and
-	// `score_breakdown.total_score` are at least the higher of 75 and this
-	// threshold, rounded up, so the hit starts as `Unreviewed`. Raising the
-	// threshold can therefore raise both scores for the same evidence. When this
-	// applies, `score_breakdown.score_floor` gives the minimum and
-	// `score_breakdown.score_floor_reason` is `exact_company_alias`.
+	// matches.
 	AMLMatchScoreThreshold Opt[int64] `json:"aml_match_score_threshold"`
 
 	// Also search news media for negative coverage. Adds up to ~30 s of latency
@@ -366,10 +360,7 @@ type AMLScreenResponseAMLHits struct {
 	Score float64 `json:"score"`
 
 	// Identity confidence (0-100). Compared against `aml_match_score_threshold` to
-	// split False Positives from Possible Matches. For a company hit whose name
-	// exactly equals one of the record's aliases in any script, at least the higher
-	// of 75 and `aml_match_score_threshold`, rounded up (see
-	// `score_breakdown.score_floor`).
+	// split False Positives from Possible Matches.
 	MatchScore float64 `json:"match_score"`
 
 	// Entity risk score (0-100). The highest `risk_score` among non-false-positive
@@ -441,10 +432,10 @@ type AMLScreenResponseAMLHits struct {
 
 	// How `match_score` was computed. Name, date of birth, and country each
 	// contribute `<component>_score` × `<component>_weight_normalized` points;
-	// weights are re-normalized when a component cannot be compared. The document
-	// number is not weighted - it acts as a 'golden key': `MATCH` overrides the
-	// score to 100, `NEUTRAL` leaves it unchanged, `HARD_MISMATCH` applies a
-	// penalty.
+	// weights are re-normalized when a component is missing from the screened data.
+	// The document number is not weighted - it acts as a 'golden key': `MATCH`
+	// overrides the score to 100, `NEUTRAL` leaves it unchanged, `HARD_MISMATCH`
+	// applies a penalty.
 	ScoreBreakdown AMLScreenResponseAMLHitsScoreBreakdown `json:"score_breakdown"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
@@ -565,22 +556,10 @@ const (
 // AMLScreenResponseAMLHitsScoreBreakdown: How `match_score` was computed. Name,
 // date of birth, and country each contribute `<component>_score` ×
 // `<component>_weight_normalized` points; weights are re-normalized when a
-// component cannot be compared. The document number is not weighted - it acts
-// as a 'golden key': `MATCH` overrides the score to 100, `NEUTRAL` leaves it
-// unchanged, `HARD_MISMATCH` applies a penalty.
+// component is missing from the screened data. The document number is not
+// weighted - it acts as a 'golden key': `MATCH` overrides the score to 100,
+// `NEUTRAL` leaves it unchanged, `HARD_MISMATCH` applies a penalty.
 type AMLScreenResponseAMLHitsScoreBreakdown struct {
-	// Fields compared for a person hit. Possible values are name, date_of_birth,
-	// country and document_number.
-	ComparedFields []string `json:"compared_fields"`
-
-	// Fields unavailable for comparison because the source listing lacks them.
-	SourceMissingFields []string `json:"source_missing_fields"`
-
-	// Explanation for a person hit when neither date of birth nor document number
-	// was compared. Otherwise null. Company hits have no label. This note does not
-	// affect scoring or review routing.
-	MatchBasis string `json:"match_basis"`
-
 	// Raw name similarity (0-100).
 	NameScore int64 `json:"name_score"`
 
@@ -623,19 +602,7 @@ type AMLScreenResponseAMLHitsScoreBreakdown struct {
 	// Human-readable description of the document-number effect.
 	DocumentNumberEffect string `json:"document_number_effect"`
 
-	// Minimum match score applied to a company hit because the screened name
-	// exactly equals one of the record's aliases in any script, after ignoring
-	// case, spacing, quotes, edge punctuation and a recognized leading legal form
-	// (for example `АО`, `ПАО`, `JSC`). The value is the higher of 75 and the match
-	// score threshold, rounded up. Present only when it raised `total_score`;
-	// absent otherwise.
-	ScoreFloor int64 `json:"score_floor"`
-
-	// Why `score_floor` was applied. Present only together with `score_floor`.
-	ScoreFloorReason AMLScreenResponseAMLHitsScoreBreakdownScoreFloorReason `json:"score_floor_reason"`
-
-	// Final weighted match score (0-100) - mirrors `match_score`. Never below
-	// `score_floor` when that field is present.
+	// Final weighted match score (0-100) - mirrors `match_score`.
 	TotalScore int64 `json:"total_score"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
@@ -661,19 +628,6 @@ const (
 	AMLScreenResponseAMLHitsScoreBreakdownDocumentNumberMatchTypeMatch        AMLScreenResponseAMLHitsScoreBreakdownDocumentNumberMatchType = "MATCH"
 	AMLScreenResponseAMLHitsScoreBreakdownDocumentNumberMatchTypeNeutral      AMLScreenResponseAMLHitsScoreBreakdownDocumentNumberMatchType = "NEUTRAL"
 	AMLScreenResponseAMLHitsScoreBreakdownDocumentNumberMatchTypeHardMismatch AMLScreenResponseAMLHitsScoreBreakdownDocumentNumberMatchType = "HARD_MISMATCH"
-)
-
-// AMLScreenResponseAMLHitsScoreBreakdownScoreFloorReason: Why `score_floor` was
-// applied. Present only together with `score_floor`.
-//
-// AMLScreenResponseAMLHitsScoreBreakdownScoreFloorReason is a string with known
-// values below. The set is open: other values may appear and never cause an
-// error.
-type AMLScreenResponseAMLHitsScoreBreakdownScoreFloorReason string
-
-// Known values of AMLScreenResponseAMLHitsScoreBreakdownScoreFloorReason.
-const (
-	AMLScreenResponseAMLHitsScoreBreakdownScoreFloorReasonExactCompanyAlias AMLScreenResponseAMLHitsScoreBreakdownScoreFloorReason = "exact_company_alias"
 )
 
 // AMLScreenResponseAMLScreenedData: Echo of what was screened: `full_name`,

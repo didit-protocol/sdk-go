@@ -20,16 +20,9 @@ type AccountService struct {
 
 // Login: Programmatic Login.
 //
-// Authenticate a verified email/password Didit account that belongs to at least
-// one organization and receive an RS256 JWT pair (default lifetime 86400s). An
-// account that belongs to no organization any more gets `400` `No organization
-// found for this account.` even with the right credentials: retrying or
-// changing the password does not help, the person has to join an organization
-// first. Console-created email/password accounts can use this endpoint;
-// OAuth-only console accounts must set a password first. An account is verified
-// when its email was confirmed with a code or through email verification, or
-// when its owner set a password while signed in; any of these enables password
-// sign-in.
+// Authenticate any verified email/password Didit account and receive an RS256
+// JWT pair (default lifetime 86400s). Console-created email/password accounts
+// can use this endpoint; OAuth-only console accounts must set a password first.
 //
 //	POST /programmatic/login/
 func (r *AccountService) Login(ctx context.Context, params LoginRequest, opts ...option.RequestOption) (*LoginResponse, error) {
@@ -56,20 +49,6 @@ func (r *AccountService) Login(ctx context.Context, params LoginRequest, opts ..
 // explicitly configured staging test mailboxes keep their tags; production does
 // not allow this exception.
 //
-// Registering an address whose mailbox is already verified (a mailbox confirmed
-// with a code or through email verification, or an account whose owner set a
-// password while signed in) changes nothing on that account and returns the
-// same `201` response as a new registration, without issuing a confirmation
-// code. The same `201` without a code is returned for an established account
-// that has no password and has already signed in (for example one that signs in
-// with an email link): no password is planted on it.
-//
-// Registering a pending signup again (not verified yet and never signed in)
-// returns `200` and emails a new code. The password in that request is staged
-// for 1 hour: it supersedes earlier codes, and only that password works on
-// `/programmatic/resend-otp/`. It becomes the account's password when the new
-// code is verified.
-//
 //	POST /programmatic/register/
 func (r *AccountService) Register(ctx context.Context, params RegisterRequest, opts ...option.RequestOption) (*RegisterResponse, error) {
 	res := new(RegisterResponse)
@@ -93,18 +72,6 @@ func (r *AccountService) Register(ctx context.Context, params RegisterRequest, o
 // The password is required on every resend request. Omitting it returns HTTP
 // 400 with {"password": ["This field is required."]}; no code is sent.
 //
-// An account whose mailbox ownership is already verified (a verified email
-// address, including one confirmed through email verification, or an account
-// whose owner set a password while signed in) is rejected with HTTP 400 instead
-// of receiving a new code.
-//
-// For a pending signup, the password must be the one sent in the latest
-// `/programmatic/register/` request, and resend works only within 1 hour of the
-// latest code issued by register or resend. After that hour, and for signups
-// still pending from before this rule, resend returns HTTP 400 (`Invalid email
-// or password.`): call `/programmatic/register/` again. An account that has
-// already signed in cannot get a new code.
-//
 //	POST /programmatic/resend-otp/
 func (r *AccountService) ResendOTP(ctx context.Context, params AccountResendOTPParams, opts ...option.RequestOption) (*AccountResendOTPResponse, error) {
 	res := new(AccountResendOTPResponse)
@@ -117,25 +84,10 @@ func (r *AccountService) ResendOTP(ctx context.Context, params AccountResendOTPP
 // VerifyEmail: Verify Email and Issue Credentials.
 //
 // Step 2 of onboarding. Exchanges the 6-char code for a verified account, a
-// default org+app, and a JWT pair. Persist the returned `api_key`. A pending
-// signup that already has an authenticator app or a passkey, and is already
-// linked to the Didit console, gets the same second-factor step as the login
-// instead: `2fa_required: true` and a `temp_token`, with no tokens and no
-// application keys. The staged password is not applied and no session is
-// revoked. Without that console link, the code is rejected with HTTP 400.
-//
-// On success, the password sent in the latest `/programmatic/register/` request
-// becomes the account's password, and the account's earlier sessions and tokens
-// are revoked.
-//
-// A code is bound to the account and password present when it was issued: an
-// otherwise unexpired code is rejected with HTTP 400 (`Invalid or expired
-// verification code.`) if the pending password was replaced or cleared, if the
-// account was erased or renamed in the meantime (replacing the earlier `User
-// not found.` response), or if the account has already signed in. A newer code
-// also supersedes it. Unbound codes issued before this binding change are
-// invalidated on rollout; call `/programmatic/register/` again to get a fresh
-// code (`/programmatic/resend-otp/` cannot resend for these signups).
+// default org+app, and a JWT pair. Persist the returned `api_key`. An account
+// that already has an authenticator app or a passkey gets the same
+// second-factor step as the login instead: `2fa_required: true` and a
+// `temp_token`, with no tokens and no application keys.
 //
 //	POST /programmatic/verify-email/
 func (r *AccountService) VerifyEmail(ctx context.Context, params VerifyEmailRequest, opts ...option.RequestOption) (*VerifyEmailResponse, error) {
@@ -157,11 +109,7 @@ type AccountApplicationsService struct {
 // Create an application inside an organization, in the data location you choose
 // (`data_location`, the European Union by default; it can't be changed
 // afterwards). The response includes `api_key`; persist it now (recoverable via
-// GET). A connected app receives a short-lived key in `api_key` instead, which
-// it must not store (see the `Application` schema). If a request from a
-// connected app contains rotate_secret, rotate_secret_key or
-// revoke_previous_secret, with any value, the API returns 403 and makes no
-// changes. Requires owner/admin JWT.
+// GET). Requires owner/admin JWT.
 //
 // Set initiate_login_uri to your HTTPS sign-in page on the exact website_url
 // hostname, or an empty string to disable admin-sent sign-in links. Changing
@@ -209,11 +157,10 @@ func (r *AccountApplicationsService) ListAutoPaging(ctx context.Context, orgID s
 // Retrieve: Get Application Credentials.
 //
 // Read one application's full record including `client_id` and `api_key`. Use
-// this to recover a lost `api_key`. A connected app reads a short-lived key
-// here: read it each time it needs one and never store it. An MCP token (a "Log
-// in with Didit" grant, `token_use` `mcp`) also needs the `didit:management`
-// scope, which carries the `applications` resource; a grant limited to
-// `didit:verification` is refused with 403 before the application is read.
+// this to recover a lost `api_key`. An MCP token (a "Log in with Didit" grant,
+// `token_use` `mcp`) also needs the `didit:management` scope, which carries the
+// `applications` resource; a grant limited to `didit:verification` is refused
+// with 403 before the application is read.
 //
 //	GET /organizations/me/{org_id}/applications/{app_id}/
 func (r *AccountApplicationsService) Retrieve(ctx context.Context, orgID string, appID string, opts ...option.RequestOption) (*Application, error) {
@@ -226,16 +173,12 @@ func (r *AccountApplicationsService) Retrieve(ctx context.Context, orgID string,
 
 // Update: Update Application.
 //
-// Update application metadata (name, URLs, redirect URIs). The application's
-// own `api_key` and `client_id` are never rotated. A connected app receives a
-// short-lived key in `api_key` instead, which it must not store (see the
-// `Application` schema). If a request from a connected app contains
-// rotate_secret, rotate_secret_key or revoke_previous_secret, with any value,
-// the API returns 403 and makes no changes. `products` is read-only: a
-// `products` key in the body is ignored. `data_location` can't be changed after
-// the application is created, except once on the live application created with
-// your organization, while it is unused (see the request body). Requires
-// owner/admin JWT.
+// Update application metadata (name, URLs, redirect URIs). `api_key` and
+// `client_id` are never rotated. `products` is read-only: a `products` key in
+// the body is ignored. `data_location` can't be changed after the application
+// is created, except once on the live application created with your
+// organization, while it is unused (see the request body). Requires owner/admin
+// JWT.
 //
 // Set initiate_login_uri to your HTTPS sign-in page on the exact website_url
 // hostname, or an empty string to disable admin-sent sign-in links. Changing
@@ -359,7 +302,7 @@ type AccountResendOTPParams struct {
 	// Email of the pending (unverified) account. Required.
 	Email string `json:"email"`
 
-	// Password sent in the latest `POST /programmatic/register/` request. Required.
+	// Password chosen at registration. Required.
 	Password string `json:"password"`
 }
 
@@ -427,8 +370,8 @@ type VerifyEmailResponse struct {
 	SandboxApplication ApplicationCredentialsSummary `json:"sandbox_application"`
 
 	// Present and `true` when the account already has an authenticator app or a
-	// passkey and is already linked to the Didit console. The response then carries
-	// `temp_token` instead of tokens and application keys.
+	// passkey. The response then carries `temp_token` instead of tokens and
+	// application keys.
 	Field2faRequired bool `json:"2fa_required"`
 
 	// Short-lived token for the second-factor step, sent only with `2fa_required`.
@@ -564,11 +507,10 @@ func (r ApplicationCreateRequest) MarshalJSON() ([]byte, error) {
 	return marshalParams(r)
 }
 
-// Application: Full application record. `uuid`, `client_id`, and the
-// application's own `api_key` never change after creation. A connected app
-// reads a short-lived key in `api_key` instead (see `api_key`). `data_location`
-// doesn't either, except once on the live application created with your
-// organization, before it is used (see the update request).
+// Application: Full application record. `uuid`, `client_id`, and `api_key`
+// never change after creation. `data_location` doesn't either, except once on
+// the live application created with your organization, before it is used (see
+// the update request).
 type Application struct {
 	// Application UUID. Use as `{app_id}` in subsequent calls.
 	UUID string `json:"uuid"`
@@ -587,18 +529,6 @@ type Application struct {
 	// `_`). Keys created before this format have no prefix and keep working
 	// unchanged. For 72 hours after you recovered your account, list, retrieve and
 	// update return an empty string here instead of the key.
-	//
-	// **Connected apps.** When the caller is a connected app (a "Log in with Didit"
-	// grant, `token_use` `mcp`), this field carries a short-lived key made for that
-	// connection, starting with `didit_cak_`. It works as `x-api-key` on the
-	// verification API for at most 60 seconds, and never longer than the access
-	// token it was read with: it ends when that token is refreshed or revoked. It
-	// holds only what your role allows within the scopes you approved, and it stops
-	// working as soon as the app is disconnected or you lose access to the
-	// organization or the application. When the connection cannot receive a key,
-	// the field is an empty string. Read it each time you need it, use it straight
-	// away, and never store it. Console sessions and programmatic sign-in tokens
-	// read the application's own key.
 	APIKey string `json:"api_key"`
 
 	// Website or app URL associated with this application.

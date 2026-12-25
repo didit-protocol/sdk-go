@@ -77,11 +77,10 @@ func (r *SessionsService) AddImages(ctx context.Context, sessionID string, param
 // deleted, it disappears from every read endpoint, and previously issued media
 // URLs stop resolving. Webhook deliveries still queued for a deleted session,
 // and their retries, are dropped; webhooks already delivered are not affected.
-// Blocklist entries are **not** removed, except that `deletion_instruction:
-// privacy_erasure` deletes the face entries made from the deleted sessions.
-// Credits already consumed are **not** refunded, and the parent User entities
-// are **not** deleted (use `POST /v3/users/delete/` for those); no webhook is
-// emitted for the deletion. Deletion is permanent and irreversible.
+// Blocklist entries are **not** removed, credits already consumed are **not**
+// refunded, and the parent User entities are **not** deleted (use `POST
+// /v3/users/delete/` for those); no webhook is emitted for the deletion.
+// Deletion is permanent and irreversible.
 //
 // **Selection semantics:**
 //   - With `delete_all: true` you can narrow the selection with the filters of
@@ -168,10 +167,8 @@ func (r *SessionsService) BatchDelete(ctx context.Context, params SessionsBatchD
 // changes. For graph workflows with multiple AML checks, pass `node_id` to
 // target a specific check.
 //
-// Authenticate with your API key (`x-api-key`) or a user authorization header.
-// Both methods require the `write:sessions` privilege. Scoped API keys also
-// need **Decisions write**. **Sessions write** alone or with **Decisions read**
-// returns `403`.
+// Authenticate with your API key (`x-api-key`) or a user authorization header -
+// either must carry the `write:sessions` privilege.
 //
 //	PATCH /v3/session/{sessionId}/bulk-update-aml-hit-status/
 func (r *SessionsService) BulkUpdateAMLHitStatus(ctx context.Context, sessionID string, params SessionsBulkUpdateAMLHitStatusParams, opts ...option.RequestOption) (*SessionsBulkUpdateAMLHitStatusResponse, error) {
@@ -224,65 +221,25 @@ func (r *SessionsService) CancelFeatureOverride(ctx context.Context, sessionID s
 // funding](/console/billing#pay-through-aws-marketplace) or a contract. Sandbox
 // applications bypass the credit check.
 //
-// **Idempotency:** For User Verification, use a stable `vendor_data` unique to
-// each person. A new session returns `201` with `reused: false`. A compatible
-// repeat call in the same application with the same `workflow_id` and
-// `vendor_data` returns `201` with `reused: true` and the same `session_id` and
-// `url` if an eligible unfinished session (`Not Started`, `In Progress`,
-// `Resubmitted` or `Awaiting User`) has a hosted URL on the latest published
-// workflow version. An `Idempotency-Key` replay returns the original response
-// unchanged. An unfinished session created on an older version of the workflow
-// (one that has since been republished) is **not** reused; a new session pinned
-// to the latest published version is created instead. Sessions in `Approved`,
-// `Declined`, `In Review`, `Expired`, `Abandoned`, or `Kyc Expired` are never
-// reused. A session an end user started on the workflow's public link is never
-// reused either: the call creates a new session. A session created before this
-// rule shipped whose origin is unknown is returned only while it is pending,
-// was never reopened by a resubmission, its window has not elapsed and it is
-// less than 20 days old; one Didit created for a transaction's remediation or
-// for a key person of a business verification is returned while it is pending,
-// whatever its age. A Business Verification workflow creates a new session on
-// every call.
-//
-// **Compatible retries:** Repeat the original `expected_details` after
-// normalization and the `metadata` inputs used by branches, `status_rules`,
-// webhook steps (all metadata for a default payload) and feature mappings
-// (`aml_field_sources`, `database_validation_field_sources`,
-// `bank_field_sources`). Adding, changing or removing a verification input,
-// including by omission, returns `400` with `session_inputs_changed` on the
-// conflicting field before any session updates. You can change `callback`,
-// replace unrelated metadata and add tags on a compatible retry. See [Retrying
-// Create Session](/sessions-api/create-session).
+// **Idempotency:** for a User Verification workflow, when `vendor_data` is
+// provided and an unfinished session (`Not Started`, `In Progress`,
+// `Resubmitted`, or `Awaiting User`) with the same `vendor_data` already exists
+// on the workflow's **current latest published version** (and that session
+// already has a hosted verification URL), the existing session is returned
+// (still `201`) instead of creating a duplicate - with its `callback` and
+// `metadata` updated to the newly provided values. An unfinished session
+// created on an older version of the workflow (one that has since been
+// republished) is **not** reused; a new session pinned to the latest published
+// version is created instead. Sessions in `Approved`, `Declined`, `In Review`,
+// `Expired`, `Abandoned`, or `Kyc Expired` are never reused. A Business
+// Verification workflow creates a new session on every call.
 //
 // **Side effects:** the hosted verification URL is generated and stored; if
 // `contact_details.send_notification_emails` is `true` and an email is
 // provided, a verification invite email is sent. The session expires after
 // `session_expiration_time` seconds when the request sets it, otherwise after
 // the workflow's configured session expiration time. For KYB workflows,
-// `contact_details.phone` and the person-level `expected_details` fields are
-// ignored.
-//
-// **KYB registry country check:** on a KYB workflow, the company's country must
-// be offered by the first company registry step the applicant can reach: Didit
-// follows each path from the start of the workflow to its first company
-// registry step, and later registry steps on the same path do not count. When
-// the workflow starts with a branch, the check runs again from the path the
-// branch selects. The country checked is `expected_details.registry_country`
-// when you send it (a state-level code such as `US-DE` is checked as `US`);
-// otherwise it is the country of the business saved in your application under
-// `vendor_data`. When the check fails, the request returns `400` before any
-// session or link is created, with the message under
-// `expected_details.registry_country` or `vendor_data` respectively. A KYB
-// workflow without a company registry step skips the check.
-//
-// **Connected app keys:** a connected app's key with `can_create_sessions:
-// true` may create a session without write access to sessions. It gets `403`
-// when the request would reuse a pending session instead of creating one. The
-// `201` response, and its idempotent replay, returns the new session's own
-// `url` and `session_token` and the `signing_url` of each co-signer the request
-// created; other credentials come back as `null`. To repeat a request with the
-// same `Idempotency-Key`, use the same connected app key: a newer one gets
-// `409` `idempotency_key_reused`.
+// `contact_details.phone` and `expected_details` are ignored.
 //
 //	POST /v3/session/
 func (r *SessionsService) Create(ctx context.Context, params SessionsCreateParams, opts ...option.RequestOption) (*SessionsCreateResponse, error) {
@@ -347,17 +304,11 @@ func (r *SessionsService) CreateKYBPartyDraft(ctx context.Context, sessionID str
 // stops listing it. Ongoing AML monitoring and KYB registry monitoring started
 // by the deleted verifications stop.
 //
-// **What is not affected:** with `operational_session_delete` (the default),
-// blocklist entries created from this session (face or document) are **not**
-// removed; manage those with the blocklist endpoints. With
-// `deletion_instruction: privacy_erasure`, the face entries made from this
-// session (for KYB, from the verifications deleted with it) are deleted from
-// the blocklist and other face lists, and those faces stop matching. Face
-// entries from the person's other sessions, uploaded faces not linked to this
-// session, and all other kinds of entry stay, and the person's blocked status
-// does not change. Share tokens issued for the session are not revoked, but
-// there is nothing left for them to import: an import with one returns `400`
-// with `{"share_token": ["Original session does not exist."]}`. Credits already
+// **What is not affected:** blocklist entries created from this session (face
+// or document) are **not** removed; manage those with the blocklist endpoints.
+// Share tokens issued for the session are not revoked, but there is nothing
+// left for them to import: an import with one returns `400` with
+// `{"share_token": ["Original session does not exist."]}`. Credits already
 // consumed are **not** refunded. The parent User or Business entity is **not**
 // deleted; use `POST /v3/users/delete/` or `POST /v3/businesses/delete/` for
 // those. If the User's profile portrait came from this session, the portrait is
@@ -1114,10 +1065,8 @@ func (r *SessionsService) SubmitKYBParties(ctx context.Context, sessionID string
 // workflows with multiple AML checks, pass `node_id` to target a specific
 // check.
 //
-// Authenticate with your API key (`x-api-key`) or a user authorization header.
-// Both methods require the `write:sessions` privilege. Scoped API keys also
-// need **Decisions write**. **Sessions write** alone or with **Decisions read**
-// returns `403`.
+// Authenticate with your API key (`x-api-key`) or a user authorization header -
+// either must carry the `write:sessions` privilege.
 //
 //	PATCH /v3/session/{sessionId}/update-aml-hit-status/
 func (r *SessionsService) UpdateAMLHitStatus(ctx context.Context, sessionID string, params SessionsUpdateAMLHitStatusParams, opts ...option.RequestOption) (*SessionsUpdateAMLHitStatusResponse, error) {
@@ -1489,10 +1438,7 @@ func (r *SessionsService) UpdatePOAData(ctx context.Context, sessionID string, p
 // session re-finalizes within the same request. `KYB_REGISTRY` and
 // `KYB_KEY_PEOPLE` cannot be resubmitted directly: resubmit the relevant child
 // KYC sessions instead and the parent business session recomputes
-// automatically. When the person chose to verify without biometrics (Quebec,
-// `biometric_consent.status: "alternative_selected"`), only steps that take no
-// face can be resubmitted: naming a face step, or an ID step that accepts no
-// document, returns `400`.
+// automatically.
 //
 // Every call that changes the status fires the `status.updated`
 // [webhook](/integration/webhooks) once the change commits and appends an
@@ -1968,8 +1914,7 @@ type SessionsSignaturesService struct {
 // `sha256_signed` before returning it.
 //
 // Works for User Verification (KYC) and Business Verification (KYB) sessions.
-// Your custom-access API key needs **Sessions** read, **Media** read and
-// **Decisions** read. See the [E-signature
+// Needs `read:sessions`; your API key works. See the [E-signature
 // report](/core-technology/electronic-signature/report-electronic-signature#download-the-signed-documents).
 //
 // The response is a file (application/pdf). Read it from the returned
@@ -1990,9 +1935,8 @@ func (r *SessionsSignaturesService) DownloadDocument(ctx context.Context, sessio
 // `signatures[]`.
 //
 // Always pass `signature_id` when a Business Verification step has several
-// signers: without it, the route picks one of the step's signers. Your
-// custom-access API key needs **Sessions** read, **Media** read and
-// **Decisions** read.
+// signers: without it, the route picks one of the step's signers. Needs
+// `read:sessions`; your API key works.
 //
 // The response is a file (application/pdf). Read it from the returned
 // response's body and close it.
@@ -2005,9 +1949,8 @@ func (r *SessionsSignaturesService) DownloadEvidence(ctx context.Context, sessio
 // DownloadFieldImage: Download a signature image.
 //
 // Download the signature or initials a signer applied to a field, as PNG. Use
-// the `image_file` of the field in `signatures[].documents[].fields[]`. Your
-// custom-access API key needs **Sessions** read, **Media** read and
-// **Decisions** read.
+// the `image_url` of the field in `signatures[].documents[].fields[]`. Needs
+// `read:sessions`; your API key works.
 //
 // The response is a file (image/png). Read it from the returned response's body
 // and close it.
@@ -2015,28 +1958,6 @@ func (r *SessionsSignaturesService) DownloadEvidence(ctx context.Context, sessio
 //	GET /v3/session/{sessionId}/signatures/{nodeId}/fields/{fieldId}/image/
 func (r *SessionsSignaturesService) DownloadFieldImage(ctx context.Context, sessionID string, nodeID string, fieldID string, opts ...option.RequestOption) (*http.Response, error) {
 	return r.client.do(ctx, &apiRequest{method: http.MethodGet, path: "/v3/session/{sessionId}/signatures/{nodeId}/fields/{fieldId}/image/", pathParams: []string{"sessionId", sessionID, "nodeId", nodeID, "fieldId", fieldID}, binary: true, accept: "image/png"}, nil, opts)
-}
-
-// Resend: Resend a signer's invitation.
-//
-// Email a pending co-signer their signing link again. Allowed once every 60
-// seconds per signer.
-//
-// Your custom-access API key needs **Sessions** write. Errors: `404`
-// `signature_signer_not_found`; `409` `signature_already_signed`,
-// `signature_waiting_previous_signer`, `signature_declined_by_signer`,
-// `signature_signer_email_missing` or `signature_state_conflict`; `410`
-// `signature_voided` or `signature_link_expired`; `429`
-// `signature_resend_too_soon` with `resend_after`; `503`
-// `signature_email_delivery_failed`.
-//
-//	POST /v3/session/{sessionId}/signatures/{nodeId}/signers/{signerId}/resend/
-func (r *SessionsSignaturesService) Resend(ctx context.Context, sessionID string, nodeID string, signerID string, opts ...option.RequestOption) (*SessionsSignaturesResendResponse, error) {
-	res := new(SessionsSignaturesResendResponse)
-	if _, err := r.client.do(ctx, &apiRequest{method: http.MethodPost, path: "/v3/session/{sessionId}/signatures/{nodeId}/signers/{signerId}/resend/", pathParams: []string{"sessionId", sessionID, "nodeId", nodeID, "signerId", signerID}}, res, opts); err != nil {
-		return nil, err
-	}
-	return res, nil
 }
 
 // Validate: Validate signatures again.
@@ -2050,36 +1971,13 @@ func (r *SessionsSignaturesService) Resend(ctx context.Context, sessionID string
 // to check one signer; without it, every signer of the step is checked, and the
 // call fails if any of them hasn't signed.
 //
-// Your custom-access API key needs **Sessions** write and **Decisions** write
-// to save the updated result. You can revalidate without **Media** access. In
-// the console it's the **Validate again** button.
+// Needs `write:sessions`; your API key works. In the console it's the
+// **Validate again** button.
 //
 //	POST /v3/session/{sessionId}/signatures/{nodeId}/validate/
 func (r *SessionsSignaturesService) Validate(ctx context.Context, sessionID string, nodeID string, params SessionsSignaturesValidateParams, opts ...option.RequestOption) (*SessionsSignaturesValidateResponse, error) {
 	res := new(SessionsSignaturesValidateResponse)
 	if _, err := r.client.do(ctx, &apiRequest{method: http.MethodPost, path: "/v3/session/{sessionId}/signatures/{nodeId}/validate/", pathParams: []string{"sessionId", sessionID, "nodeId", nodeID}, params: params, body: bodyJSON}, res, opts); err != nil {
-		return nil, err
-	}
-	return res, nil
-}
-
-// Void: Void a signing request.
-//
-// Cancel a co-signing request before every signer has signed. Every signer of
-// the step who has not signed becomes `voided` with the verdict `Declined`,
-// Didit records the `SIGNATURE_VOIDED` warning, and a session that is still
-// undecided is declined. A signer's link then answers `410` with
-// `signature_voided`. Repeating the call returns the voided step again.
-//
-// Your custom-access API key needs **Sessions** write (and **Decisions**
-// write). Returns `409` with `signature_already_completed` once every signer
-// has signed, and `409` with `signature_state_conflict` while a signer is
-// signing.
-//
-//	POST /v3/session/{sessionId}/signatures/{nodeId}/void/
-func (r *SessionsSignaturesService) Void(ctx context.Context, sessionID string, nodeID string, opts ...option.RequestOption) (*SessionsSignaturesVoidResponse, error) {
-	res := new(SessionsSignaturesVoidResponse)
-	if _, err := r.client.do(ctx, &apiRequest{method: http.MethodPost, path: "/v3/session/{sessionId}/signatures/{nodeId}/void/", pathParams: []string{"sessionId", sessionID, "nodeId", nodeID}}, res, opts); err != nil {
 		return nil, err
 	}
 	return res, nil
@@ -2265,10 +2163,9 @@ type SessionsBatchDeleteParams struct {
 	// The class of instruction you are giving. `operational_session_delete` deletes
 	// the session and retains a template only when the policy or
 	// `retain_face_embeddings` says so. `privacy_erasure` purges every retained
-	// biometric template anchored to the session's User and the face list entries
-	// made from the deleted session before deleting it, cannot be overridden by the
-	// application policy, and cannot be combined with `retain_face_embeddings:
-	// true` (`400`).
+	// biometric template anchored to the session's User before deleting the
+	// session, cannot be overridden by the application policy, and cannot be
+	// combined with `retain_face_embeddings: true` (`400`).
 	DeletionInstruction Opt[SessionsBatchDeleteParamsDeletionInstruction] `json:"deletion_instruction"`
 
 	// Your durable reference for this deletion instruction (for example an
@@ -2404,9 +2301,9 @@ func (r SessionsBatchDeleteParams) MarshalJSON() ([]byte, error) {
 // are giving. `operational_session_delete` deletes the session and retains a
 // template only when the policy or `retain_face_embeddings` says so.
 // `privacy_erasure` purges every retained biometric template anchored to the
-// session's User and the face list entries made from the deleted session before
-// deleting it, cannot be overridden by the application policy, and cannot be
-// combined with `retain_face_embeddings: true` (`400`).
+// session's User before deleting the session, cannot be overridden by the
+// application policy, and cannot be combined with `retain_face_embeddings:
+// true` (`400`).
 //
 // SessionsBatchDeleteParamsDeletionInstruction is a string with known values
 // below. The set is open: other values may appear and never cause an error.
@@ -2860,8 +2757,7 @@ type SessionsCreateParams struct {
 	// fingerprints, sessions with the same vendor_data are treated as the same user
 	// and excluded from matches. Without vendor_data, every session is treated as a
 	// unique user and all potential duplicates are surfaced. We strongly recommend
-	// always providing a vendor_data to reduce noise in duplicate detection. Use a
-	// stable value unique to each person. Never share it between people.
+	// always providing a vendor_data to reduce noise in duplicate detection.
 	VendorData Opt[string] `json:"vendor_data"`
 
 	// Optional duplicate-detection realm inside your organization. Duplicate face
@@ -2875,12 +2771,11 @@ type SessionsCreateParams struct {
 	// URL to redirect the user to after verification completes. Didit automatically
 	// appends `verificationSessionId` and `status` (Approved, Declined, In Review)
 	// as query parameters. Custom URL schemes (e.g. `myapp://`) are supported for
-	// mobile callbacks. If omitted, a new session uses the workflow's default
-	// `callback_url` and a reused session keeps its existing callback. When the
-	// application has allowed domains (`allowed_domains` on `PATCH /v3/webhook/`),
-	// an `http` or `https` callback must be on one of those origins (same scheme,
-	// host and port), otherwise the request fails with 400 on `callback`: `callback
-	// must be on one of the application's allowed domains:
+	// mobile callbacks. If omitted, the workflow's default `callback_url` is used.
+	// When the application has allowed domains (`allowed_domains` on `PATCH
+	// /v3/webhook/`), an `http` or `https` callback must be on one of those origins
+	// (same scheme, host and port), otherwise the request fails with 400 on
+	// `callback`: `callback must be on one of the application's allowed domains:
 	// https://app.example.com`. Custom URL schemes are always accepted.
 	Callback Opt[string] `json:"callback"`
 
@@ -2891,13 +2786,10 @@ type SessionsCreateParams struct {
 	// reliably, we recommend setting this value to `both`.
 	CallbackMethod Opt[SessionsCreateParamsCallbackMethod] `json:"callback_method"`
 
-	// Arbitrary JSON stored with the session and included in the response and
+	// Arbitrary JSON stored with the session and echoed back in the response and
 	// webhooks. Any JSON value is accepted (object, string, number, array), but a
 	// JSON object of key/value pairs is recommended. Not shown to the end user. Use
-	// it to pass your own correlation ids, A/B variants, or business context. On a
-	// KYC retry, repeat the original workflow inputs and include any other keys you
-	// want to keep. Sending metadata replaces unrelated keys. Omitting it leaves
-	// them unchanged.
+	// it to pass your own correlation ids, A/B variants, or business context.
 	Metadata Opt[any] `json:"metadata"`
 
 	// Tags added to the session when it is created, by name. Up to 10, each up to
@@ -2912,16 +2804,10 @@ type SessionsCreateParams struct {
 	// to use the workflow's setting. A value outside the range, or one that is not
 	// a whole number, returns `400` on `session_expiration_time`. A session created
 	// by this call takes this lifetime from creation. When the call returns an
-	// eligible existing unfinished session (never a public-link one) instead of
-	// creating one, sending this field resets that session's expiry to now plus
-	// this value, and omitting it leaves that session's expiry as it is. A session
-	// started on the workflow's public link is never returned this way, so its
-	// expiry is never reset. A session created before this rule shipped whose
-	// origin is unknown is returned only while it is pending, was never reopened by
-	// a resubmission, its window has not elapsed and it is less than 20 days old;
-	// one Didit created for a transaction's remediation or for a key person of a
-	// business verification is returned while it is pending, whatever its age. The
-	// response returns the resulting `expires_at`.
+	// existing unfinished session instead of creating one, sending this field
+	// resets that session's expiry to now plus this value, and omitting it leaves
+	// that session's expiry as it is. The response returns the resulting
+	// `expires_at`.
 	SessionExpirationTime Opt[int64] `json:"session_expiration_time"`
 
 	// Language code (ISO 639-1) for the verification process interface. Controls
@@ -2945,9 +2831,7 @@ type SessionsCreateParams struct {
 	// fields are ignored. UAE PASS (an ID Verification wallet) only confirms these
 	// details and never returns the person's identity: it is offered only when they
 	// include `identification_number` (the Emirates ID number), or a name
-	// (`first_name` and/or `last_name`) with `date_of_birth`. On a KYC retry,
-	// repeat the entire original set. Didit compares normalized values, for example
-	// uppercasing and deduplicating `expected_document_types` in order.
+	// (`first_name` and/or `last_name`) with `date_of_birth`.
 	ExpectedDetails Opt[SessionsCreateParamsExpectedDetails] `json:"expected_details"`
 
 	// Base64-encoded portrait image of the end user's face (max 2MB; JPEG, PNG,
@@ -2977,42 +2861,28 @@ type SessionsCreateParams struct {
 	// the configured attempt budget and fallback. For identity wallets, use
 	// `wallet_cancelled`, `wallet_timeout`, or `wallet_provider_error`; `approve`
 	// simulates a verified wallet. All catalog wallets can be tested in sandbox,
-	// including schemes unavailable on live applications. For an anti-fraud pilot,
-	// use `decline_document_printed_copy` or `review_document_printed_copy` (the
-	// document is scored as a printed copy), or `decline_document_screen_replay` or
-	// `review_document_screen_replay` (the document is scored as shown on another
-	// screen). Each one judges the session with its own document liveness
-	// thresholds, so it ends `Declined` or `In Review` whatever thresholds the
-	// workflow sets. These four are offered only when the session's ID verification
-	// step can capture a photographed document, and they keep the document the user
-	// selected when the workflow accepts it. The catalog's `fraud_attempt_samples`
-	// lists synthetic files to capture with them. Simulated attempts are not
-	// charged.
+	// including schemes unavailable on live applications. Simulated attempts are
+	// not charged.
 	SandboxScenario Opt[string] `json:"sandbox_scenario"`
 
 	// E-signature input for this session. `documents` are the documents to sign,
 	// for a workflow whose E-signature step takes documents from the session
 	// (`signature_documents_source` `session` or `both`): up to 20 documents and 50
 	// MB in total. `field_values` fills the fields whose `prefill` is `api.<key>`,
-	// on workflow and session documents alike. A compatible repeat call for the
-	// same `workflow_id` and `vendor_data` returns the pending session when it is
-	// eligible for reuse (API-created, legacy unknown-origin, or pending
-	// remediation or key-person; never one started on the public link; a legacy
-	// unknown-origin session only under the conditions of the Idempotency paragraph
-	// of Create session, including the 20-day limit); if that call sends `sign`,
-	// its documents, fields and values must be identical to the first ones, and
-	// anything different returns `400` with `{"sign":
-	// "signature_document_changed"}`. For several signers, see
-	// [Co-signers](/sessions-api/create-session#co-signers). See [E-signature
+	// on workflow and session documents alike. Creating a session again for the
+	// same `workflow_id` and `vendor_data` returns the pending session; if that
+	// call sends `sign`, its documents, fields and values must be identical to the
+	// first ones, and anything different returns `400` with `{"sign":
+	// "signature_document_changed"}`. See [E-signature
 	// documents](/sessions-api/create-session#e-signature-documents).
 	Sign Opt[SessionsCreateParamsSign] `json:"sign"`
 
 	// Where the person lives, when you know it: an ISO 3166-2 subdivision code
-	// (`US-IL`, `CA-QC`, `ES-M`) or a US state code or name (`IL`, `Illinois`). A
-	// place whose law requires explicit biometric consent (Illinois, Texas,
-	// Colorado, Quebec) makes the verification flow ask for it before capturing a
-	// face, with trigger `declared_state`. An unrecognized value returns `400`. See
-	// [Biometric consent](/getting-started/biometric-consent).
+	// (`US-IL`, `ES-M`) or a US state code or name (`IL`, `Illinois`). A state
+	// whose law requires explicit biometric consent (Illinois, Texas, Colorado)
+	// makes the verification flow ask for it before capturing a face, with trigger
+	// `declared_state`. An unrecognized value returns `400`. See [Biometric
+	// consent](/getting-started/biometric-consent).
 	UserState Opt[string] `json:"user_state"`
 
 	// Explicit biometric consent you already collected from the person. It
@@ -3238,9 +3108,7 @@ const (
 // Verification wallet) only confirms these details and never returns the
 // person's identity: it is offered only when they include
 // `identification_number` (the Emirates ID number), or a name (`first_name`
-// and/or `last_name`) with `date_of_birth`. On a KYC retry, repeat the entire
-// original set. Didit compares normalized values, for example uppercasing and
-// deduplicating `expected_document_types` in order.
+// and/or `last_name`) with `date_of_birth`.
 type SessionsCreateParamsExpectedDetails struct {
 	// User's first name. For example, `John`. The matching uses fuzzy comparison,
 	// and you can tune the strictness by configuring the name match score threshold
@@ -3288,8 +3156,7 @@ type SessionsCreateParamsExpectedDetails struct {
 	Address Opt[string] `json:"address"`
 
 	// The user's document number, personal number, or tax number. For example,
-	// `123456789`. On a 2024 Vietnamese identity card that reports twelve digits, a
-	// nine-digit value does not match.
+	// `123456789`.
 	IdentificationNumber Opt[string] `json:"identification_number"`
 
 	// Which kind of number `identification_number` is, for countries whose
@@ -3326,10 +3193,7 @@ type SessionsCreateParamsExpectedDetails struct {
 	// Registry Search
 	// API](https://docs.didit.me/standalone-apis/kyb-registry-search). Pre-selects
 	// the registry country in Business Verification (KYB) workflows; ignored for
-	// KYC workflows. When the KYB workflow's first company registry step does not
-	// offer the country (without its state), session creation fails with `400`,
-	// with the message nested under `expected_details.registry_country`. A KYB
-	// workflow without a company registry step skips the check.
+	// KYC workflows.
 	RegistryCountry Opt[string] `json:"registry_country"`
 
 	// Expected registration number of the business in the company registry. For
@@ -3396,16 +3260,11 @@ const (
 // the documents to sign, for a workflow whose E-signature step takes documents
 // from the session (`signature_documents_source` `session` or `both`): up to 20
 // documents and 50 MB in total. `field_values` fills the fields whose `prefill`
-// is `api.<key>`, on workflow and session documents alike. A compatible repeat
-// call for the same `workflow_id` and `vendor_data` returns the pending session
-// when it is eligible for reuse (API-created, legacy unknown-origin, or pending
-// remediation or key-person; never one started on the public link; a legacy
-// unknown-origin session only under the conditions of the Idempotency paragraph
-// of Create session, including the 20-day limit); if that call sends `sign`,
-// its documents, fields and values must be identical to the first ones, and
-// anything different returns `400` with `{"sign":
-// "signature_document_changed"}`. For several signers, see
-// [Co-signers](/sessions-api/create-session#co-signers). See [E-signature
+// is `api.<key>`, on workflow and session documents alike. Creating a session
+// again for the same `workflow_id` and `vendor_data` returns the pending
+// session; if that call sends `sign`, its documents, fields and values must be
+// identical to the first ones, and anything different returns `400` with
+// `{"sign": "signature_document_changed"}`. See [E-signature
 // documents](/sessions-api/create-session#e-signature-documents).
 type SessionsCreateParamsSign struct {
 	Documents Opt[[]SessionSignDocument] `json:"documents"`
@@ -3416,29 +3275,6 @@ type SessionsCreateParamsSign struct {
 	// `field_value_missing` for a required field without its value, and
 	// `field_value_invalid` for a value that fails its field's validation.
 	FieldValues Opt[map[string]any] `json:"field_values"`
-
-	// Several people co-sign the same PDF at the Simple level, each from their own
-	// link (`signers[].signing_url` in the response). For a User Verification
-	// workflow with exactly one Simple E-signature step signed by
-	// `verified_person`, or whose step sets `signature_signer_mode` to `multiple`.
-	// Refused with `signature_signers_required`, `signature_signers_need_one_step`,
-	// `signature_multiple_signers_requires_simple`,
-	// `signature_signers_not_supported` (a business session),
-	// `signature_signer_role_unknown` or `signature_field_role_unknown`. Pricing is
-	// unchanged: $0.10 per signed session.
-	Signers Opt[[]SessionSignSigner] `json:"signers"`
-
-	// Overrides the step's `signature_send_invite_email` for this session. With it,
-	// Didit emails the first signer (sequential) or every signer (parallel) when
-	// the session is created.
-	SendEmail Opt[bool] `json:"send_email"`
-
-	// Up to 5 addresses that receive the completed PDF and the evidence, added to
-	// the step's `signature_completed_bcc`.
-	BccCompleted Opt[[]string] `json:"bcc_completed"`
-
-	// The invitation text.
-	Message Opt[SessionsCreateParamsSignMessage] `json:"message"`
 }
 
 // MarshalJSON encodes the fields that are set.
@@ -3464,7 +3300,7 @@ type SessionSignDocument struct {
 	// `reason`. Required.
 	ContentBase64 string `json:"content_base64"`
 
-	// Optional fields to place on this document, up to 100. Pages and positions
+	// Optional fields to place on this document, up to 200. Pages and positions
 	// refer to the PDF, or to the converted PDF for a Word file. Without fields,
 	// the signer reads the document and agrees to it.
 	Fields Opt[[]SignatureField] `json:"fields"`
@@ -3479,7 +3315,7 @@ func (r SessionSignDocument) MarshalJSON() ([]byte, error) {
 // it, how, and where. Give either a position (`page`, `x`, `y`, `width` and
 // `height`) or an `anchor`. Positions are fractions of the page as it's
 // displayed, from its top-left corner, rounded to 4 decimals, and the field
-// must fit inside the page. A document takes up to 100 fields and one signer up
+// must fit inside the page. A document takes up to 200 fields and one signer up
 // to 500, and every role with fields on a document needs a `signature` or
 // `initials` field there. See [Fields on the
 // document](/core-technology/electronic-signature/overview#fields-on-the-document).
@@ -3489,19 +3325,16 @@ type SignatureField struct {
 	Key string `json:"key"`
 
 	// What the field holds. The signer applies their adopted `signature` and
-	// `initials`, types `text`, picks a `date`, ticks a `checkbox`, and types an
-	// `email` when the session has no verified email. Didit fills `full_name` (the
-	// verified name), `date_signed` (the date of signing, in the signer's time
-	// zone), `data` (from `prefill`) and a verified `email`, and shows them
-	// read-only. After an Advanced (AES) signing fails and goes back to review, the
-	// `date_signed` fields are cleared (`value` and `filled_at` are `null`) and
-	// Didit fills them again when the signer confirms the new code. Required.
+	// `initials`, types `text`, ticks a `checkbox`, and types an `email` when the
+	// session has no verified email. Didit fills `full_name` (the verified name),
+	// `date_signed` (the date of signing, in the signer's time zone), `data` (from
+	// `prefill`) and a verified `email`, and shows them read-only. There is no date
+	// picker type: use `text`. Required.
 	Type SignatureFieldType `json:"type"`
 
-	// Who fills this field: a built-in role (`verified_person`,
-	// `legal_representative`, `key_people`) or a custom co-signer role key
-	// (`^[a-z][a-z0-9_]{0,31}$`). Defaults to the step's signer.
-	Role Opt[string] `json:"role"`
+	// Who fills the field, with the `signature_signer` values. A step fills and
+	// stamps only the fields of its own signer. Defaults to the step's signer.
+	Role Opt[SignatureFieldRole] `json:"role"`
 
 	// Page number, from 1 to the document's page count. For a Word document, a page
 	// of the converted PDF.
@@ -3513,10 +3346,11 @@ type SignatureField struct {
 	// Top edge, as a fraction of the page height.
 	Y Opt[float64] `json:"y"`
 
-	// Width, as a fraction of the page width. At least `0.005`.
+	// Width, as a fraction of the page width. A signature is at least `0.12` wide.
 	Width Opt[float64] `json:"width"`
 
-	// Height, as a fraction of the page height. At least `0.005`.
+	// Height, as a fraction of the page height. A signature is at least `0.035`
+	// high.
 	Height Opt[float64]              `json:"height"`
 	Anchor Opt[SignatureFieldAnchor] `json:"anchor"`
 
@@ -3543,11 +3377,10 @@ type SignatureField struct {
 	// `sign.field_values`). Required for `data`. `full_name` always uses
 	// `identity.full_name` and `email` uses `contact.email`. The values of `data`,
 	// `full_name` and verified `email` fields are fixed when the signer starts
-	// signing. A `text` field takes `session.vendor_data`, `metadata.<key>` or
-	// `api.<key>`.
+	// signing.
 	Prefill Opt[string] `json:"prefill"`
 
-	// `text` fields only: lets the signer edit a pre-filled value. Default `false`.
+	// `text` and `email` only: the signer can change a pre-filled value.
 	EditableWhenPrefilled Opt[bool] `json:"editable_when_prefilled"`
 
 	// `checkbox` only: the box starts ticked.
@@ -3555,10 +3388,6 @@ type SignatureField struct {
 
 	// `date_signed` only.
 	DateFormat Opt[SignatureFieldDateFormat] `json:"date_format"`
-
-	// `text` only: the value the field starts with when its `prefill` source has
-	// none.
-	DefaultValue Opt[string] `json:"default_value"`
 }
 
 // MarshalJSON encodes the fields that are set.
@@ -3567,13 +3396,11 @@ func (r SignatureField) MarshalJSON() ([]byte, error) {
 }
 
 // SignatureFieldType: What the field holds. The signer applies their adopted
-// `signature` and `initials`, types `text`, picks a `date`, ticks a `checkbox`,
-// and types an `email` when the session has no verified email. Didit fills
-// `full_name` (the verified name), `date_signed` (the date of signing, in the
-// signer's time zone), `data` (from `prefill`) and a verified `email`, and
-// shows them read-only. After an Advanced (AES) signing fails and goes back to
-// review, the `date_signed` fields are cleared (`value` and `filled_at` are
-// `null`) and Didit fills them again when the signer confirms the new code.
+// `signature` and `initials`, types `text`, ticks a `checkbox`, and types an
+// `email` when the session has no verified email. Didit fills `full_name` (the
+// verified name), `date_signed` (the date of signing, in the signer's time
+// zone), `data` (from `prefill`) and a verified `email`, and shows them
+// read-only. There is no date picker type: use `text`.
 //
 // SignatureFieldType is a string with known values below. The set is open:
 // other values may appear and never cause an error.
@@ -3586,10 +3413,24 @@ const (
 	SignatureFieldTypeFullName   SignatureFieldType = "full_name"
 	SignatureFieldTypeDateSigned SignatureFieldType = "date_signed"
 	SignatureFieldTypeText       SignatureFieldType = "text"
-	SignatureFieldTypeDate       SignatureFieldType = "date"
 	SignatureFieldTypeCheckbox   SignatureFieldType = "checkbox"
 	SignatureFieldTypeEmail      SignatureFieldType = "email"
 	SignatureFieldTypeData       SignatureFieldType = "data"
+)
+
+// SignatureFieldRole: Who fills the field, with the `signature_signer` values.
+// A step fills and stamps only the fields of its own signer. Defaults to the
+// step's signer.
+//
+// SignatureFieldRole is a string with known values below. The set is open:
+// other values may appear and never cause an error.
+type SignatureFieldRole string
+
+// Known values of SignatureFieldRole.
+const (
+	SignatureFieldRoleVerifiedPerson      SignatureFieldRole = "verified_person"
+	SignatureFieldRoleLegalRepresentative SignatureFieldRole = "legal_representative"
+	SignatureFieldRoleKeyPeople           SignatureFieldRole = "key_people"
 )
 
 // SignatureFieldAnchor: Places a field by a piece of text in the document
@@ -3638,8 +3479,7 @@ const (
 )
 
 // SignatureFieldValidation: Rules for a `text` field's value. The console
-// preview, the signing flow and the API apply the same rules. For `date`
-// fields, validates `date_format`, `min`, and `max`.
+// preview, the signing flow and the API apply the same rules.
 type SignatureFieldValidation struct {
 	// `letters`: letters in any script, spaces, hyphens and apostrophes. `number`:
 	// digits with an optional decimal separator. `pattern`: the value must match
@@ -3656,15 +3496,6 @@ type SignatureFieldValidation struct {
 
 	// Shown to the signer instead of the default error.
 	Message Opt[string] `json:"message"`
-
-	// For `date` fields, the display and entry format.
-	DateFormat Opt[SignatureFieldValidationDateFormat] `json:"date_format"`
-
-	// For `date` fields, the earliest allowed date (`YYYY-MM-DD`).
-	Min Opt[string] `json:"min"`
-
-	// For `date` fields, the latest allowed date (`YYYY-MM-DD`).
-	Max Opt[string] `json:"max"`
 }
 
 // MarshalJSON encodes the fields that are set.
@@ -3689,20 +3520,6 @@ const (
 	SignatureFieldValidationKindPattern SignatureFieldValidationKind = "pattern"
 )
 
-// SignatureFieldValidationDateFormat: For `date` fields, the display and entry
-// format.
-//
-// SignatureFieldValidationDateFormat is a string with known values below. The
-// set is open: other values may appear and never cause an error.
-type SignatureFieldValidationDateFormat string
-
-// Known values of SignatureFieldValidationDateFormat.
-const (
-	SignatureFieldValidationDateFormatYyyyMmDd SignatureFieldValidationDateFormat = "YYYY-MM-DD"
-	SignatureFieldValidationDateFormatDdMmYyyy SignatureFieldValidationDateFormat = "DD/MM/YYYY"
-	SignatureFieldValidationDateFormatMmDdYyyy SignatureFieldValidationDateFormat = "MM/DD/YYYY"
-)
-
 // SignatureFieldDateFormat: `date_signed` only.
 //
 // SignatureFieldDateFormat is a string with known values below. The set is
@@ -3716,47 +3533,6 @@ const (
 	SignatureFieldDateFormatYyyyMmDd  SignatureFieldDateFormat = "YYYY-MM-DD"
 	SignatureFieldDateFormatDMmmmYyyy SignatureFieldDateFormat = "D MMMM YYYY"
 )
-
-// SessionSignSigner: One person who co-signs the same PDF. See
-// [Co-signing](/core-technology/electronic-signature/overview#co-signing-one-pdf-with-several-signers).
-type SessionSignSigner struct {
-	// The signer's role key, unique in the request. Never `verified_person`,
-	// `legal_representative` or `key_people`. A field whose `role` is this key is
-	// filled by this signer only. When the step declares roles in
-	// `signature_signer_roles`, it must be one of them
-	// (`signature_signer_role_unknown` otherwise). Required.
-	Role string `json:"role"`
-
-	// The name Didit shows for the signer, 2 to 200 characters. The evidence says
-	// the sender gave it and Didit did not verify it. Leave it out, or send `null`
-	// or an empty string, when you do not know who signs: the signer then types
-	// their own name before signing.
-	Name Opt[string] `json:"name"`
-
-	// Where Didit sends the invitation and, while the step emails the signed copy,
-	// the completed PDF. Required.
-	Email string `json:"email"`
-
-	// Optional place in the signing order, from 1. Used when the step's
-	// `signature_signer_order` is `sequential`.
-	Order Opt[int64] `json:"order"`
-}
-
-// MarshalJSON encodes the fields that are set.
-func (r SessionSignSigner) MarshalJSON() ([]byte, error) {
-	return marshalParams(r)
-}
-
-// SessionsCreateParamsSignMessage: The invitation text.
-type SessionsCreateParamsSignMessage struct {
-	Subject Opt[string] `json:"subject"`
-	Body    Opt[string] `json:"body"`
-}
-
-// MarshalJSON encodes the fields that are set.
-func (r SessionsCreateParamsSignMessage) MarshalJSON() ([]byte, error) {
-	return marshalParams(r)
-}
 
 // SessionsCreateParamsBiometricConsent: Explicit biometric consent you already
 // collected from the person. It satisfies the requirement, so the verification
@@ -3785,10 +3561,6 @@ type SessionsCreateResponse struct {
 	// /v3/session/{sessionId}/decision/`.
 	SessionID string `json:"session_id"`
 
-	// True when Didit returned an eligible existing User Verification session.
-	// False for a new session.
-	Reused bool `json:"reused"`
-
 	// Sequential, human-friendly number assigned to the session inside your
 	// application. Useful for support and dashboards.
 	SessionNumber int64 `json:"session_number"`
@@ -3809,9 +3581,10 @@ type SessionsCreateResponse struct {
 	// business in your own system. Echoed back verbatim. Null when not provided.
 	VendorData string `json:"vendor_data"`
 
-	// Current session metadata, or `null` if unset. A retry preserves changes that
-	// workflow actions made to protected values, even when you resend their
-	// original values. Not shown to the end user.
+	// Arbitrary JSON payload you stored with the session at creation time. Echoed
+	// back verbatim - whatever JSON value you sent (object, string, number, array)
+	// is returned as-is, though a JSON object is recommended. Not shown to the end
+	// user. Always present in responses; `null` when not provided at creation time.
 	Metadata any `json:"metadata"`
 
 	// The tags on the session, by name.
@@ -3823,20 +3596,17 @@ type SessionsCreateResponse struct {
 	ExpiresAt time.Time `json:"expires_at"`
 
 	// Current status of the session. Newly created sessions return `Not Started`.
-	// For a User Verification workflow, if an eligible non-public-link session
-	// (API-created, legacy unknown-origin, or pending remediation or key-person;
-	// see the Idempotency paragraph of Create session for the complete conditions,
-	// including the 20-day limit for legacy unknown-origin sessions) already
-	// existed for the same `vendor_data` on the workflow's latest published
-	// version, the returned status reflects that existing session.
+	// For a User Verification workflow, if a non-finished session already existed
+	// for the same `vendor_data` on the workflow's latest published version, the
+	// returned status reflects that existing session.
 	Status SessionsCreateResponseStatus `json:"status"`
 
 	// Final redirect URL the user is sent to after completing the flow. Didit
-	// appends `?verificationSessionId={session_id}&status={status}` to this URL. On
-	// creation, defaults to the workflow callback or `null`. Omitting it on reuse
-	// keeps the existing callback. When the application has allowed domains and
-	// this URL is a web URL outside them (for example a workflow default set before
-	// the list changed), the hosted flow does not redirect the user to it.
+	// appends `?verificationSessionId={session_id}&status={status}` to this URL.
+	// Falls back to the workflow's configured callback URL when not provided in the
+	// request; `null` when neither is set. When the application has allowed domains
+	// and this URL is a web URL outside them (for example a workflow default set
+	// before the list changed), the hosted flow does not redirect the user to it.
 	Callback string `json:"callback"`
 
 	// Stable identifier of the workflow this session runs on. Always the workflow's
@@ -3852,10 +3622,6 @@ type SessionsCreateResponse struct {
 	// version even if the workflow is republished later.
 	WorkflowVersion int64 `json:"workflow_version"`
 
-	// Co-signers of the session, one per signer, each with their own `signing_url`.
-	// Present when the session co-signs a PDF.
-	Signers []SignatureSigner `json:"signers"`
-
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
 	JSON ResponseJSON `json:"-"`
@@ -3867,11 +3633,8 @@ func (r *SessionsCreateResponse) UnmarshalJSON(data []byte) error {
 }
 
 // SessionsCreateResponseStatus: Current status of the session. Newly created
-// sessions return `Not Started`. For a User Verification workflow, if an
-// eligible non-public-link session (API-created, legacy unknown-origin, or
-// pending remediation or key-person; see the Idempotency paragraph of Create
-// session for the complete conditions, including the 20-day limit for legacy
-// unknown-origin sessions) already existed for the same `vendor_data` on the
+// sessions return `Not Started`. For a User Verification workflow, if a
+// non-finished session already existed for the same `vendor_data` on the
 // workflow's latest published version, the returned status reflects that
 // existing session.
 //
@@ -3892,49 +3655,6 @@ const (
 	SessionsCreateResponseStatusResubmitted  SessionsCreateResponseStatus = "Resubmitted"
 	SessionsCreateResponseStatusAwaitingUser SessionsCreateResponseStatus = "Awaiting User"
 )
-
-// SignatureSigner: One co-signer of an E-signature step, as `POST /v3/session/`
-// returns it.
-type SignatureSigner struct {
-	// The signer's signature id. Use it as `signer_id` to resend the invitation,
-	// and as `signature_id` for evidence and validation.
-	ID     string `json:"id"`
-	NodeID string `json:"node_id"`
-	Role   string `json:"role"`
-	Label  string `json:"label"`
-
-	// The name the sender gave, or the one the signer typed. `null` until a signer
-	// sent without a name signs.
-	Name  string `json:"name"`
-	Email string `json:"email"`
-
-	// 1-based place in the signing order.
-	Order int64 `json:"order"`
-
-	// Where the signer is in the step, as in `signatures[].status`.
-	Status     string    `json:"status"`
-	SignedAt   time.Time `json:"signed_at"`
-	DeclinedAt time.Time `json:"declined_at"`
-	VoidedAt   time.Time `json:"voided_at"`
-
-	// Set only for an invitation email that was accepted for delivery.
-	InviteSentAt time.Time `json:"invite_sent_at"`
-
-	// The session link with `?signer={token}`. This signer's link only. Not
-	// returned to an API key without **Sessions** write access, except a connected
-	// app's key with `can_create_sessions: true`, which receives it for each
-	// co-signer its request created.
-	SigningURL string `json:"signing_url"`
-
-	// JSON describes the decoded object: raw JSON, present, null and unknown
-	// fields.
-	JSON ResponseJSON `json:"-"`
-}
-
-// UnmarshalJSON decodes SignatureSigner leniently.
-func (r *SignatureSigner) UnmarshalJSON(data []byte) error {
-	return unmarshalResponse(data, r, &r.JSON)
-}
 
 // SessionsCreateKYBPartyDraftParams holds the parameters of
 // Client.Sessions.CreateKYBPartyDraft.
@@ -4243,10 +3963,9 @@ type SessionsDeleteParams struct {
 	// The class of instruction you are giving. `operational_session_delete` deletes
 	// the session and retains a template only when the policy or
 	// `retain_face_embeddings` says so. `privacy_erasure` purges every retained
-	// biometric template anchored to the session's User and the face list entries
-	// made from the deleted session before deleting it, cannot be overridden by the
-	// application policy, and cannot be combined with `retain_face_embeddings:
-	// true` (`400`).
+	// biometric template anchored to the session's User before deleting the
+	// session, cannot be overridden by the application policy, and cannot be
+	// combined with `retain_face_embeddings: true` (`400`).
 	DeletionInstruction Opt[SessionsDeleteParamsDeletionInstruction] `json:"deletion_instruction"`
 
 	// Your durable reference for this deletion instruction (for example an
@@ -4264,9 +3983,9 @@ func (r SessionsDeleteParams) MarshalJSON() ([]byte, error) {
 // giving. `operational_session_delete` deletes the session and retains a
 // template only when the policy or `retain_face_embeddings` says so.
 // `privacy_erasure` purges every retained biometric template anchored to the
-// session's User and the face list entries made from the deleted session before
-// deleting it, cannot be overridden by the application policy, and cannot be
-// combined with `retain_face_embeddings: true` (`400`).
+// session's User before deleting the session, cannot be overridden by the
+// application policy, and cannot be combined with `retain_face_embeddings:
+// true` (`400`).
 //
 // SessionsDeleteParamsDeletionInstruction is a string with known values below.
 // The set is open: other values may appear and never cause an error.
@@ -4586,12 +4305,7 @@ type SessionDecision struct {
 	// `EMAIL_VERIFICATION`, `IP_ANALYSIS`, `QUESTIONNAIRE`). With `include=events`
 	// each entry becomes an object `{feature, node_id}` instead of a plain string,
 	// and the email feature is renamed: it appears as `EMAIL` in events mode
-	// instead of the `EMAIL_VERIFICATION` used here. For `IP_ANALYSIS`,
-	// observations are deduplicated to one entry per `(node_id, ip_address,
-	// device_fingerprint)` - or by the device's persistent identifier when
-	// `device_fingerprint` is absent on native clients (including a later
-	// hardware-finding row for the same node, IP address, and device) - matching
-	// `ip_analyses`.
+	// instead of the `EMAIL_VERIFICATION` used here.
 	Features []string `json:"features"`
 
 	// The vendor data of the session.
@@ -4657,11 +4371,10 @@ type SessionDecision struct {
 	// time) still produces a report with `is_nfc_skipped: true`.
 	NFCVerifications []SessionDecisionNFCVerifications `json:"nfc_verifications"`
 
-	// **Array of liveness reports** for the current submission, or `null` until a
-	// liveness step produces data. The array contains one result per nonempty
-	// `node_id`. A finished result takes precedence over an unfinished retake for
-	// the same node. Results without a node ID remain separate. Each item is the
-	// full report, including `node_id`, feature-level `status`, `method`, `score`,
+	// **Array of liveness reports** produced by liveness steps in the workflow
+	// graph. Always a JSON array - never a singular `liveness` object. `null` until
+	// at least one liveness step has produced data. Each item is the full report,
+	// including `node_id`, feature-level `status`, `method`, `score`,
 	// `reference_image`, `video_url`, optional `age_estimation`, cross-session
 	// `matches[]`, and `warnings[]`.
 	LivenessChecks []SessionDecisionLivenessChecks `json:"liveness_checks"`
@@ -4704,12 +4417,6 @@ type SessionDecision struct {
 	// singular `questionnaire` object. `null` until at least one questionnaire step
 	// has produced data. Each item is the full report, including `node_id`, the
 	// questionnaire metadata, sections with form elements, and the user's answers.
-	// Items are grouped by the path the user submitted, in the order the
-	// questionnaire graph visits them: each item sits under the section header the
-	// user actually passed before reaching it, so an answer in one branch never
-	// appears under another branch's header. This also applies to the `decision` in
-	// status webhooks and to sessions completed earlier. Questionnaires without a
-	// graph keep the order their elements were created in.
 	QuestionnaireResponses []SessionDecisionQuestionnaireResponses `json:"questionnaire_responses"`
 
 	// Bank Verification results, one item per Bank Verification step, for User and
@@ -4738,14 +4445,10 @@ type SessionDecision struct {
 	// singular `ip_analysis` object. `null` until at least one IP-analysis step has
 	// produced data. Each item is the full report, including `node_id`,
 	// feature-level `status`, IP and geolocation data, device fingerprint, and
-	// `warnings[]`. Same-device observations are deduplicated server-side per
-	// `(node_id, ip_address, device_fingerprint)` - or, when `device_fingerprint`
-	// is absent on native clients, by the device's persistent identifier - across
-	// live decisions, `?include=resubmissions` history, and webhook payloads, for
-	// user and Business Verification sessions alike. Each deduplicated device card
-	// shows its newest observation; a stricter earlier observation of the same
-	// device can still hold the session until a reviewer overrides the session
-	// status.
+	// `warnings[]`. Entries with duplicate `(node_id, ip_address,
+	// device_fingerprint)` are deduplicated server-side: the entry kept is the most
+	// recent observation, in this decision and in the webhooks that carry it, for
+	// user and Business Verification sessions alike.
 	IPAnalyses []SessionDecisionIPAnalyses `json:"ip_analyses"`
 
 	// **Array of Location verification results**, one per Location verification
@@ -4925,16 +4628,10 @@ type SessionDecision struct {
 	// `null` when the session was never evaluated, for example a workflow without a
 	// face capture. Fields with no recorded value are `null`. A native SDK below
 	// 4.10.0, or one that does not report its version, cannot show the consent
-	// step: until February 19, 2027 its face captures run as before, and a session
-	// that required consent then reports `status: "pending"` with `reason:
-	// "BIOMETRIC_CONSENT_UNSUPPORTED_SDK"`. From February 19, 2027, the face
-	// captures of a native SDK below 4.10.0 answer `409` with `reason:
-	// "BIOMETRIC_CONSENT_UNSUPPORTED_SDK"` for a person in Illinois, Texas or
-	// Colorado while the consent the session requires is still missing. A refused
-	// capture collects no face, so this object keeps `status: "pending"` with
-	// `reason: null` unless an older SDK captured a face earlier in the session.
-	// See [Biometric
-	// consent](/getting-started/biometric-consent#from-february-19-2027).
+	// step: its face captures run as before, and a session that required consent
+	// then reports `status: "pending"` with `reason:
+	// "BIOMETRIC_CONSENT_UNSUPPORTED_SDK"`. See [Biometric
+	// consent](/getting-started/biometric-consent).
 	BiometricConsent   SessionDecisionBiometricConsent `json:"biometric_consent"`
 	Investigator       InvestigatorBlock               `json:"investigator"`
 	BiometricRetention BiometricRetention              `json:"biometric_retention"`
@@ -5051,14 +4748,6 @@ type SessionDecisionDecisionTrace struct {
 	// The warnings that set a `Declined` or `In Review` status.
 	StatusWarnings []SessionDecisionDecisionTraceStatusWarnings `json:"status_warnings"`
 
-	// When a fixed `Approved` node approved the session, this array lists checks
-	// whose current status is `Declined` or `In Review`. Otherwise it is empty. A
-	// step override can change the list without changing the session `status`. An
-	// empty array does not prove every step passed. It excludes signatures. Read
-	// `signatures[].verdict` for the policy outcome and check each required
-	// signer's `status` for `signed`.
-	ChecksNotPassed []SessionDecisionDecisionTraceChecksNotPassed `json:"checks_not_passed"`
-
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
 	JSON ResponseJSON `json:"-"`
@@ -5119,41 +4808,6 @@ type SessionDecisionDecisionTraceStatusWarnings struct {
 func (r *SessionDecisionDecisionTraceStatusWarnings) UnmarshalJSON(data []byte) error {
 	return unmarshalResponse(data, r, &r.JSON)
 }
-
-// SessionDecisionDecisionTraceChecksNotPassed is a response object.
-type SessionDecisionDecisionTraceChecksNotPassed struct {
-	// The payload list the check came from, for example `face_matches`.
-	Source string `json:"source"`
-
-	// The workflow node that ran the check.
-	NodeID string `json:"node_id"`
-
-	// The check's own status.
-	CheckStatus SessionDecisionDecisionTraceChecksNotPassedCheckStatus `json:"check_status"`
-
-	// JSON describes the decoded object: raw JSON, present, null and unknown
-	// fields.
-	JSON ResponseJSON `json:"-"`
-}
-
-// UnmarshalJSON decodes SessionDecisionDecisionTraceChecksNotPassed leniently.
-func (r *SessionDecisionDecisionTraceChecksNotPassed) UnmarshalJSON(data []byte) error {
-	return unmarshalResponse(data, r, &r.JSON)
-}
-
-// SessionDecisionDecisionTraceChecksNotPassedCheckStatus: The check's own
-// status.
-//
-// SessionDecisionDecisionTraceChecksNotPassedCheckStatus is a string with known
-// values below. The set is open: other values may appear and never cause an
-// error.
-type SessionDecisionDecisionTraceChecksNotPassedCheckStatus string
-
-// Known values of SessionDecisionDecisionTraceChecksNotPassedCheckStatus.
-const (
-	SessionDecisionDecisionTraceChecksNotPassedCheckStatusDeclined SessionDecisionDecisionTraceChecksNotPassedCheckStatus = "Declined"
-	SessionDecisionDecisionTraceChecksNotPassedCheckStatusInReview SessionDecisionDecisionTraceChecksNotPassedCheckStatus = "In Review"
-)
 
 // SessionDecisionLinkedRecords: A summary of other records linked to the
 // session. `null` when there is nothing to show, and for workflows that declare
@@ -5290,8 +4944,7 @@ type SessionDecisionExpectedDetails struct {
 	Address string `json:"address"`
 
 	// The user's document number, personal number, or tax number. For example,
-	// `123456789`. On a 2024 Vietnamese identity card that reports twelve digits, a
-	// nine-digit value does not match.
+	// `123456789`.
 	IdentificationNumber string `json:"identification_number"`
 
 	// Which kind of number `identification_number` is (Nigeria: `NIN` or `BVN`), or
@@ -5448,12 +5101,8 @@ type SessionDecisionIDVerifications struct {
 	// Why a non-document method did not end the ID step. Set when a lookup or a
 	// wallet sign-in failed: on the document verification the user continued with
 	// when the country's fallback switch was `fallback_to_document` (`action` is
-	// `fallback_to_document`), or on the declined report when it was `decline`. For
-	// a wallet sign-in that is tied to the verification attempt (such as EUDI and
-	// Diia), it reflects only failures of the current attempt: after a reviewer
-	// resubmits the step it is `null` again unless the new attempt fails itself and
-	// either falls back to document capture (`action` is `fallback_to_document`) or
-	// is declined (`action` is `decline`). `null` otherwise.
+	// `fallback_to_document`), or on the declined report when it was `decline`.
+	// `null` otherwise.
 	FallbackFrom SessionDecisionIDVerificationsFallbackFrom `json:"fallback_from"`
 
 	// Registry evidence. Present only when `verification_method` is `id_lookup`;
@@ -5480,24 +5129,10 @@ type SessionDecisionIDVerifications struct {
 	// `QUEENSLAND_DRIVER_LICENSE_GENERIC`.
 	DocumentSubtype string `json:"document_subtype"`
 
-	// Document identification number. A Vietnamese identity card (2021 and 2024
-	// designs) prints one twelve-digit number. It is returned here when it is read
-	// from the card's front print, or from the QR code on the back of a 2024 card,
-	// and both conditions hold: its last nine digits equal the MRZ's
-	// document-number field (not the MRZ's optional data), and, when the MRZ's
-	// verified optional data holds a whole number, it equals it. For the QR code,
-	// the MRZ's document-number field must also pass its own check digit.
-	// Otherwise, when the MRZ document number was extracted, its nine digits are
-	// returned, for example when the QR code on the front of a 2021 card is read,
-	// or when the QR code on the back of a 2024 card is read and the MRZ's
-	// document-number check digit fails. After an NFC chip read the twelve digits
-	// are kept only when they end with the chip's DG1 document number and equal the
-	// whole number DG1 holds, when it holds one.
+	// Document identification number
 	DocumentNumber string `json:"document_number"`
 
-	// Personal identification number. On a Vietnamese identity card (2021 and 2024
-	// designs) after an NFC chip read, the twelve-digit number DG1's optional data
-	// starts with, for example `046200007664` for `046200007664<<1`.
+	// Personal identification number
 	PersonalNumber string `json:"personal_number"`
 
 	// URL of the portrait image
@@ -5592,15 +5227,7 @@ type SessionDecisionIDVerifications struct {
 	// Cyrillic-labelled field whose OCR value came back in Latin homoglyphs) is
 	// skipped. When `preferred_characters` is `latin` but the document only carries
 	// non-Latin text, Didit transliterates the extracted values and exposes
-	// `first_name_latin` / `last_name_latin` / etc. as a fallback. Documents that
-	// print the holder's parents add `father_name`/`mother_name` when each parent
-	// is labelled, `parent_1_name`/`parent_2_name` when they are not, or
-	// `parents_names` when they were read as a single text, plus the matching
-	// `*_document_number` when it is printed, and
-	// `legal_representative_name`/`legal_representative_document_number` for a
-	// minor's legal representative. These keys are absent when the document does
-	// not print them, and the names (the legal representative's too) are `null`
-	// when the workflow returns `extra_fields` but not `last_name`.
+	// `first_name_latin` / `last_name_latin` / etc. as a fallback.
 	ExtraFields SessionDecisionIDVerificationsExtraFields `json:"extra_fields"`
 
 	// Parsed Machine-Readable Zone (MRZ) fields extracted from the document. `null`
@@ -5614,9 +5241,8 @@ type SessionDecisionIDVerifications struct {
 	ExtraFiles []string `json:"extra_files"`
 
 	// Face match score between the portrait extracted from the front document image
-	// and the front camera image. `null` when the comparison did not run. When
-	// neither side has a score because the client reported no front-camera image,
-	// the biometric consent was missing or the comparison did not complete, the ID
+	// and the front camera image. `null` when the comparison did not run; when the
+	// client reported no front-camera frame and neither side has a score, the ID
 	// verification warnings carry `SELFIE_MATCH_NOT_COMPUTED`.
 	FrontImageCameraFrontFaceMatchScore float64 `json:"front_image_camera_front_face_match_score"`
 
@@ -5628,9 +5254,7 @@ type SessionDecisionIDVerifications struct {
 	// front camera took during document capture (Silent Capture Face Search). Same
 	// entry format as `liveness_checks[].matches`. `null` for sessions created
 	// before this field existed or when the search did not run; an empty array when
-	// it ran and found nothing. When an enabled search could not run, the ID
-	// verification warnings carry `DOCUMENT_SELFIE_FACE_SEARCH_UNAVAILABLE`.
-	// `match_image_url` is a presigned URL that expires.
+	// it ran and found nothing. `match_image_url` is a presigned URL that expires.
 	DocumentSelfieFaceMatches []SessionDecisionIDVerificationsDocumentSelfieFaceMatches `json:"document_selfie_face_matches"`
 
 	// Quality metrics for the front document image. Each sub-score ranges from 0 to
@@ -5645,12 +5269,7 @@ type SessionDecisionIDVerifications struct {
 	Warnings []SessionDecisionIDVerificationsWarnings `json:"warnings"`
 
 	// Matching documents found during duplicate/blocklist detection (up to 5
-	// matches). Blocklisted documents come first, then documents from `Approved`
-	// sessions, then the most recent ones. When more than 5 documents match, the
-	// ones at the end of that order are left out. The order and each `status` are
-	// those of the moment the check ran. Reports saved before this change (December
-	// 2026) list blocklisted documents first and then the most recent ones,
-	// whatever their status.
+	// matches)
 	Matches []SessionDecisionIDVerificationsMatches `json:"matches"`
 
 	// Document-liveness scores per fraud type, reported whether or not a warning
@@ -5675,16 +5294,8 @@ type SessionDecisionIDVerifications struct {
 	ExtractedData map[string]any `json:"extracted_data"`
 
 	// Data read from the document's barcodes. Empty when the document has none or
-	// none was read. When the person refused biometrics (`biometric_consent.status`
-	// is `declined` or `alternative_selected`), each barcode keeps its `type`,
-	// `position` and `side`, and its `data` is an empty string: on some documents
-	// the code holds the person's photo.
+	// none was read.
 	Barcodes []map[string]any `json:"barcodes"`
-
-	// Whether the capture requested the forgery check. If `false`, the caller
-	// disabled it and `document_liveness` is `null`. If `true`, check the scores
-	// for the result. A null flag means the request setting is unknown.
-	DocumentLivenessRequested bool `json:"document_liveness_requested"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
@@ -5737,12 +5348,7 @@ const (
 // end the ID step. Set when a lookup or a wallet sign-in failed: on the
 // document verification the user continued with when the country's fallback
 // switch was `fallback_to_document` (`action` is `fallback_to_document`), or on
-// the declined report when it was `decline`. For a wallet sign-in that is tied
-// to the verification attempt (such as EUDI and Diia), it reflects only
-// failures of the current attempt: after a reviewer resubmits the step it is
-// `null` again unless the new attempt fails itself and either falls back to
-// document capture (`action` is `fallback_to_document`) or is declined
-// (`action` is `decline`). `null` otherwise.
+// the declined report when it was `decline`. `null` otherwise.
 type SessionDecisionIDVerificationsFallbackFrom struct {
 	// The method that failed.
 	Method SessionDecisionIDVerificationsFallbackFromMethod `json:"method"`
@@ -5953,36 +5559,15 @@ type SessionDecisionIDVerificationsWalletVerification struct {
 	// Whether the signed assertion the wallet returned validated.
 	SignatureValid bool `json:"signature_valid"`
 
-	// The attributes the wallet shared, keyed as the wallet sent them (MitID sends
-	// `name`, `birthdate`, `uuid` and `sub`, among others; the normalized
-	// `full_name` and `date_of_birth` are on the ID verification result). A UAE
-	// PASS sign-in returns the verified identity attributes `name_ar`,
+	// The attributes the wallet shared, keyed as the wallet's catalog entry lists
+	// them. A UAE PASS sign-in returns the verified identity attributes `name_ar`,
 	// `emirates_id_number` (absent for visitors), `nationality`, `gender`,
 	// `document_type`, `document_issue_date`, `document_expiry_date` and
 	// `user_type` (`SOP2` or `SOP3`), alongside the normalized `full_name` and
-	// `date_of_birth`, and never the UAE PASS UUID. A BankID Norway sign-in returns
-	// `uniqueuserid` and the normalized `full_name` and `date_of_birth`. Didit does
-	// not request the national identity number, so `national_identity_number` and
-	// the broker's own `socialno` claim are usually absent, even on a successful
-	// sign-in; when the broker supplies the number, both keys carry it. An EU
-	// Digital Identity Wallet (EUDI) sign-in returns the person identification data
-	// (PID) attributes `given_name`, `family_name`, `birth_date` (`YYYY-MM-DD`) and
-	// `issuing_country`, plus `nationality` when the PID carries nationalities: one
-	// ISO 3166-1 alpha-3 code, the issuing country's when the person holds it and
-	// the first listed otherwise. `nationality` is absent when the PID lists none;
-	// the normalized `full_name` and `date_of_birth` are on the ID verification
-	// result. When the workflow declines an EUDI sign-in that was refused
-	// (`on_failure` set to `decline`), the declined wallet ID verification carries
-	// `{"error": "<refusal_code>"}` here instead of the PID attributes, where
-	// `<refusal_code>` names why the presentation was refused, for example a
-	// required PID claim that is missing (`missing_family_name`), a credential or
-	// signer that failed its status check (`credential_invalid`,
-	// `signer_certificate_revoked`) or a malformed status claim
-	// (`status_claim_malformed`); no PID attributes are returned for a refused
-	// presentation. Declared `expected_details` stay optional: when a session
-	// declares them, a verified identity that contradicts them raises the
-	// expected-details warning (`FULL_NAME_MISMATCH_WITH_PROVIDED`,
-	// `DOB_MISMATCH_WITH_PROVIDED` or
+	// `date_of_birth`, and never the UAE PASS UUID. Declared `expected_details`
+	// stay optional: when a session declares them, a verified identity that
+	// contradicts them raises the expected-details warning
+	// (`FULL_NAME_MISMATCH_WITH_PROVIDED`, `DOB_MISMATCH_WITH_PROVIDED` or
 	// `IDENTIFICATION_NUMBER_MISMATCH_WITH_PROVIDED`), handled by the workflow's
 	// expected-details mismatch action.
 	Attributes map[string]any `json:"attributes"`
@@ -6057,15 +5642,7 @@ const (
 // Cyrillic-labelled field whose OCR value came back in Latin homoglyphs) is
 // skipped. When `preferred_characters` is `latin` but the document only carries
 // non-Latin text, Didit transliterates the extracted values and exposes
-// `first_name_latin` / `last_name_latin` / etc. as a fallback. Documents that
-// print the holder's parents add `father_name`/`mother_name` when each parent
-// is labelled, `parent_1_name`/`parent_2_name` when they are not, or
-// `parents_names` when they were read as a single text, plus the matching
-// `*_document_number` when it is printed, and
-// `legal_representative_name`/`legal_representative_document_number` for a
-// minor's legal representative. These keys are absent when the document does
-// not print them, and the names (the legal representative's too) are `null`
-// when the workflow returns `extra_fields` but not `last_name`.
+// `first_name_latin` / `last_name_latin` / etc. as a fallback.
 type SessionDecisionIDVerificationsExtraFields struct {
 	DlCategories []string `json:"dl_categories"`
 	BloodGroup   string   `json:"blood_group"`
@@ -6579,52 +6156,13 @@ type SessionDecisionIDVerificationsWarnings struct {
 
 	// Machine-readable risk code. In ID verification warnings,
 	// `SELFIE_MATCH_NOT_COMPUTED` means document selfie matching is enabled but the
-	// front-camera comparison never ran. Without an `additional_data.reason`, the
-	// client reported no front-camera image (`front_camera_image_unavailable`); it
-	// resolves to `In Review` by default or `Declined` when
-	// `document_selfie_portrait_match_not_computed_action` is `DECLINE`. With a
-	// reason, the biometric consent was missing or the comparison did not complete;
-	// it always resolves to `In Review`, and never changes a session declined for
-	// another reason. `DOCUMENT_SELFIE_FACE_SEARCH_UNAVAILABLE` means the Face
-	// Search on the document capture selfie is enabled but never ran; it never
-	// affects the decision.
+	// front-camera comparison never ran because the client reported no front-camera
+	// frame (`front_camera_image_unavailable`); it resolves to `In Review` by
+	// default or `Declined` when
+	// `document_selfie_portrait_match_not_computed_action` is `DECLINE`.
 	Risk string `json:"risk"`
 
-	// Additional contextual data about the warning. `SELFIE_MATCH_NOT_COMPUTED` and
-	// `DOCUMENT_SELFIE_FACE_SEARCH_UNAVAILABLE` carry a `reason`:
-	// `biometric_consent_not_given` when the person was not asked for the biometric
-	// consent that applies to them, or did not give it, and
-	// `face_processing_failed` when the person agreed but the check did not
-	// complete. `SELFIE_MATCH_NOT_COMPUTED` has no `additional_data` when the
-	// client reported no front-camera image, and
-	// `DOCUMENT_SELFIE_FACE_SEARCH_UNAVAILABLE` carries `face_search_unavailable`
-	// when the search was unavailable. `DOCUMENT_SIDES_MISMATCH` carries
-	// `{"front_back_holder_names_differ": true}` when the names printed on the
-	// front and back share no word (the evidence never contains either name).
-	// `DATA_INCONSISTENT` carries `mismatched_fields` and the values each side
-	// printed under `front` and `back`; on a workflow whose Returned data excludes
-	// a field, the quoted values of that field are omitted from the warning, while
-	// `mismatched_fields` still lists the field names. For a risk the capture's
-	// integrity reports raise (`FRAME_INJECTION_SUSPECTED`,
-	// `INJECTION_ATTACK_DETECTED`, `VIRTUAL_CAMERA_DETECTED`,
-	// `EXTERNAL_CAPTURE_DEVICE_DETECTED`, `SCREEN_CAPTURE_DURING_CAPTURE`, and
-	// `DEVICE_ROOTED_OR_JAILBROKEN` or `DEVICE_APP_TAMPERED` when the app
-	// attestation of a capture's report failed) it holds what those reports showed:
-	// `source` (`capture_integrity`), `reasons`, `captures`, `platforms` and
-	// `records`, at the top of the object or, when another signal raised the
-	// warning, under `capture_integrity`. `reasons`, `captures` and `platforms`
-	// each hold at most 32 distinct values. The values of the reports Didit stored
-	// come first, oldest first, then those of reports past the session's report
-	// limit, which Didit counts without storing them, whatever order the reports
-	// arrived in; reasons Didit derived on its own servers are kept before reasons
-	// the client reported. A warning keeps the values it already holds when later
-	// reports add more. `records` is the number of reports that raised the risk,
-	// stored or not, and is not limited. `POSSIBLE_DUPLICATED_USER` carries
-	// `{duplicated_session_id, duplicated_session_number, api_service}`, the one
-	// duplicate session named: a session that was `Approved` when the check ran if
-	// there is one, otherwise the most recent. Reports saved before this change
-	// (December 2026) always name the most recent. `matches` lists every one of
-	// them, up to 5.
+	// Additional contextual data about the warning
 	AdditionalData map[string]any `json:"additional_data"`
 
 	// Type of log: information, warning, or error
@@ -6701,17 +6239,7 @@ type SessionDecisionIDVerificationsMatches struct {
 	// API service type of the matching session
 	APIService string `json:"api_service"`
 
-	// URL of the front document image from the matching document. When a blurred
-	// front-image variant was generated and stored for the matching document (at
-	// least one configured field in `document_blur_fields_by_country` for its
-	// issuing country was blurred on the front side at capture) and its workflow,
-	// or the application's default workflow for a standalone ID verification, still
-	// blurs document fields for that country when the match is recorded, this is
-	// the blurred image; otherwise the original front image is returned (for
-	// example, when only a back-side field such as MRZ was blurred). A match keeps
-	// the image it recorded, so matches recorded before blurred images were
-	// returned here can still return the original image. A scoped API key without
-	// `media: read` receives `null` instead of either image.
+	// URL of the front document image from the matching document
 	FrontImageURL string `json:"front_image_url"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
@@ -7447,8 +6975,8 @@ const (
 	SessionDecisionNFCVerificationsWarningsFeatureSignature          SessionDecisionNFCVerificationsWarningsFeature = "SIGNATURE"
 )
 
-// SessionDecisionLivenessChecks: Liveness result for the reported workflow
-// node.
+// SessionDecisionLivenessChecks: One liveness report - the full report for a
+// single liveness pass.
 type SessionDecisionLivenessChecks struct {
 	// Workflow graph node id of the liveness step that produced this report.
 	NodeID string `json:"node_id"`
@@ -7458,9 +6986,7 @@ type SessionDecisionLivenessChecks struct {
 	// individual feature stays `In Review`.
 	Status SessionDecisionLivenessChecksStatus `json:"status"`
 
-	// For new captures, `method` reports the liveness method actually performed. A
-	// passive desktop capture returns `PASSIVE` even if the workflow specifies
-	// `ACTIVE_3D`. Older captures may still show the configured method.
+	// Method used for liveness detection
 	Method string `json:"method"`
 
 	// Confidence score of the liveness check
@@ -7469,8 +6995,7 @@ type SessionDecisionLivenessChecks struct {
 	// URL of the reference image used
 	ReferenceImage string `json:"reference_image"`
 
-	// Presigned URL for the active or passive liveness recording, or `null` if the
-	// capture has no recording.
+	// URL of the liveness check video
 	VideoURL string `json:"video_url"`
 
 	// Estimated age of the person
@@ -7633,28 +7158,12 @@ type SessionDecisionLivenessChecksWarnings struct {
 	// value matching its module (e.g. `PHONE` inside
 	// `phone_verifications[].warnings`), but the enum above is authoritative across
 	// all feature warnings on the decision payload.
-	Feature SessionDecisionLivenessChecksWarningsFeature `json:"feature"`
-	Risk    string                                       `json:"risk"`
-
-	// Risk-specific context, or `null`. For a risk the capture's integrity reports
-	// raise (`FRAME_INJECTION_SUSPECTED`, `INJECTION_ATTACK_DETECTED`,
-	// `VIRTUAL_CAMERA_DETECTED`, `EXTERNAL_CAPTURE_DEVICE_DETECTED`,
-	// `SCREEN_CAPTURE_DURING_CAPTURE`, and `DEVICE_ROOTED_OR_JAILBROKEN` or
-	// `DEVICE_APP_TAMPERED` when the app attestation of a capture's report failed)
-	// it holds what those reports showed: `source` (`capture_integrity`),
-	// `reasons`, `captures`, `platforms` and `records`, at the top of the object
-	// or, when another signal raised the warning, under `capture_integrity`.
-	// `reasons`, `captures` and `platforms` each hold at most 32 distinct values.
-	// The values of the reports Didit stored come first, oldest first, then those
-	// of reports past the session's report limit, which Didit counts without
-	// storing them, whatever order the reports arrived in; reasons Didit derived on
-	// its own servers are kept before reasons the client reported. A warning keeps
-	// the values it already holds when later reports add more. `records` is the
-	// number of reports that raised the risk, stored or not, and is not limited.
-	AdditionalData   map[string]any `json:"additional_data"`
-	LogType          string         `json:"log_type"`
-	ShortDescription string         `json:"short_description"`
-	LongDescription  string         `json:"long_description"`
+	Feature          SessionDecisionLivenessChecksWarningsFeature `json:"feature"`
+	Risk             string                                       `json:"risk"`
+	AdditionalData   map[string]any                               `json:"additional_data"`
+	LogType          string                                       `json:"log_type"`
+	ShortDescription string                                       `json:"short_description"`
+	LongDescription  string                                       `json:"long_description"`
 
 	// The workflow graph node ID that generated this warning
 	NodeID string `json:"node_id"`
@@ -7719,33 +7228,13 @@ type SessionDecisionFaceMatches struct {
 	// the same session's document portrait.
 	SourceImageSessionID string `json:"source_image_session_id"`
 
-	// Signed URL of the reference image the selfie was compared with: usually the
-	// document portrait, or the portrait supplied at session creation (see
-	// `source_image_session_id`). When the reference is the session's own document,
-	// a blurred portrait variant was stored for that document (`Portrait` in
-	// `document_blur_fields_by_country` at capture), and its workflow still blurs
-	// `Portrait`, this is the blurred document portrait (also when the comparison
-	// used the photo read from the NFC chip); otherwise the original reference
-	// image is returned. This applies to face matches recorded after this change;
-	// matches recorded before this change keep their stored reference image.
-	// Returns `null` when no reference image is available, on a shared-session
-	// import whose compared document was superseded before import, or when a
-	// recorded blurred portrait could not be copied during import and the recipient
-	// workflow blurs `Portrait` (non-blurring workflows still receive the copied
-	// original).
+	// URL of the source image used for comparison
 	SourceImage string `json:"source_image"`
 
 	// URL of the target image used for comparison
 	TargetImage string `json:"target_image"`
 
-	// Face match verification warnings. `FACE_MATCH_NOT_COMPUTED` with
-	// `additional_data` `{"reason": "new_document_not_compared"}` means a new
-	// document was submitted after this face match and the selfie was not compared
-	// with it. The report keeps its `status` and `score`, and only the session is
-	// affected: it resolves to `In Review` where it would have been `Approved`, and
-	// `face_match_not_computed_action` does not apply. A session that is `In
-	// Review` for another reason carries the warning too, and one that is
-	// `Declined` for another reason stays `Declined`.
+	// Face match verification warnings
 	Warnings []SessionDecisionFaceMatchesWarnings `json:"warnings"`
 
 	// Whether the eyes, mouth and face are covered in the captured image. Returned
@@ -7787,28 +7276,12 @@ type SessionDecisionFaceMatchesWarnings struct {
 	// value matching its module (e.g. `PHONE` inside
 	// `phone_verifications[].warnings`), but the enum above is authoritative across
 	// all feature warnings on the decision payload.
-	Feature SessionDecisionFaceMatchesWarningsFeature `json:"feature"`
-	Risk    string                                    `json:"risk"`
-
-	// Risk-specific context, or `null`. For a risk the capture's integrity reports
-	// raise (`FRAME_INJECTION_SUSPECTED`, `INJECTION_ATTACK_DETECTED`,
-	// `VIRTUAL_CAMERA_DETECTED`, `EXTERNAL_CAPTURE_DEVICE_DETECTED`,
-	// `SCREEN_CAPTURE_DURING_CAPTURE`, and `DEVICE_ROOTED_OR_JAILBROKEN` or
-	// `DEVICE_APP_TAMPERED` when the app attestation of a capture's report failed)
-	// it holds what those reports showed: `source` (`capture_integrity`),
-	// `reasons`, `captures`, `platforms` and `records`, at the top of the object
-	// or, when another signal raised the warning, under `capture_integrity`.
-	// `reasons`, `captures` and `platforms` each hold at most 32 distinct values.
-	// The values of the reports Didit stored come first, oldest first, then those
-	// of reports past the session's report limit, which Didit counts without
-	// storing them, whatever order the reports arrived in; reasons Didit derived on
-	// its own servers are kept before reasons the client reported. A warning keeps
-	// the values it already holds when later reports add more. `records` is the
-	// number of reports that raised the risk, stored or not, and is not limited.
-	AdditionalData   map[string]any `json:"additional_data"`
-	LogType          string         `json:"log_type"`
-	ShortDescription string         `json:"short_description"`
-	LongDescription  string         `json:"long_description"`
+	Feature          SessionDecisionFaceMatchesWarningsFeature `json:"feature"`
+	Risk             string                                    `json:"risk"`
+	AdditionalData   map[string]any                            `json:"additional_data"`
+	LogType          string                                    `json:"log_type"`
+	ShortDescription string                                    `json:"short_description"`
+	LongDescription  string                                    `json:"long_description"`
 
 	// The workflow graph node ID that generated this warning
 	NodeID string `json:"node_id"`
@@ -9837,8 +9310,8 @@ type SignatureResult struct {
 	Timestamp SignatureResultTimestamp   `json:"timestamp"`
 	Documents []SignatureResultDocuments `json:"documents"`
 
-	// Never returned. Read each signature or initials in
-	// `documents[].fields[].value`.
+	// The signature and initials the signer adopted for signature and initials
+	// fields. `null` until the signer adopts one.
 	AdoptedSignature SignatureResultAdoptedSignature `json:"adopted_signature"`
 
 	// When the signer agreed, on the review screen, to sign the documents
@@ -9874,33 +9347,6 @@ type SignatureResult struct {
 	Place                  string                                `json:"place"`
 	PlaceUnavailableReason SignatureResultPlaceUnavailableReason `json:"place_unavailable_reason"`
 
-	// Co-signing: the signer's role key.
-	SignerRole string `json:"signer_role"`
-
-	// Co-signing: the signer's 1-based place in the order.
-	SignerOrder int64 `json:"signer_order"`
-
-	// `multiple` when several people co-sign.
-	SignerMode SignatureResultSignerMode `json:"signer_mode"`
-
-	// Co-signing order (`sequential` or `parallel`) when `signer_mode` is
-	// `multiple`, otherwise `null`.
-	SignerOrderMode SignatureResultSignerOrderMode `json:"signer_order_mode"`
-
-	// Every co-signer of the step in signing order. Empty for single-signer steps.
-	Signers []SignatureResultSigners `json:"signers"`
-
-	// `true` when every other signer has signed.
-	IsFinalSigner       bool `json:"is_final_signer"`
-	AllSignersCompleted bool `json:"all_signers_completed"`
-
-	// The signature that completed the request.
-	FinalSignatureID string    `json:"final_signature_id"`
-	VoidedAt         time.Time `json:"voided_at"`
-
-	// A team member's email, or `api`.
-	VoidedBy string `json:"voided_by"`
-
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
 	JSON ResponseJSON `json:"-"`
@@ -9926,7 +9372,6 @@ const (
 	SignatureResultStatusSigning  SignatureResultStatus = "signing"
 	SignatureResultStatusSigned   SignatureResultStatus = "signed"
 	SignatureResultStatusDeclined SignatureResultStatus = "declined"
-	SignatureResultStatusVoided   SignatureResultStatus = "voided"
 )
 
 // SignatureResultVerdict: The step's outcome. A warning sets it through its
@@ -9991,12 +9436,6 @@ type SignatureResultSigner struct {
 	// The KYC session that verified the signer.
 	IdentitySessionID string `json:"identity_session_id"`
 
-	// Simple level only: how the signer's name was supplied. `verified` (from the
-	// ID checked in the session), `declared` (typed by the signer), or `sender`
-	// (given by the sender on a co-signing request). Advanced and Qualified
-	// signatures always use the verified name and don't return this field.
-	NameSource SignatureResultSignerNameSource `json:"name_source"`
-
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
 	JSON ResponseJSON `json:"-"`
@@ -10015,23 +9454,6 @@ type SignatureResultSignerCapacity string
 const (
 	SignatureResultSignerCapacitySelf    SignatureResultSignerCapacity = "self"
 	SignatureResultSignerCapacityCompany SignatureResultSignerCapacity = "company"
-)
-
-// SignatureResultSignerNameSource: Simple level only: how the signer's name was
-// supplied. `verified` (from the ID checked in the session), `declared` (typed
-// by the signer), or `sender` (given by the sender on a co-signing request).
-// Advanced and Qualified signatures always use the verified name and don't
-// return this field.
-//
-// SignatureResultSignerNameSource is a string with known values below. The set
-// is open: other values may appear and never cause an error.
-type SignatureResultSignerNameSource string
-
-// Known values of SignatureResultSignerNameSource.
-const (
-	SignatureResultSignerNameSourceVerified SignatureResultSignerNameSource = "verified"
-	SignatureResultSignerNameSourceDeclared SignatureResultSignerNameSource = "declared"
-	SignatureResultSignerNameSourceSender   SignatureResultSignerNameSource = "sender"
 )
 
 // SignatureResultIdentityUsed: The verified identity the signature relies on.
@@ -10207,7 +9629,7 @@ type SignatureResultDocuments struct {
 	// document](/sessions-api/electronic-signature/download-signed-document).
 	SignedFile string `json:"signed_file"`
 
-	// Never returned. `fields` is empty for a document without fields.
+	// `fields` for a document with fields, `read_and_agree` for a document without.
 	Mode SignatureResultDocumentsMode `json:"mode"`
 
 	// `pdf`, or `docx` for a Word document Didit converted to PDF.
@@ -10245,8 +9667,8 @@ const (
 	SignatureResultDocumentsStatusNotReached SignatureResultDocumentsStatus = "not_reached"
 )
 
-// SignatureResultDocumentsMode: Never returned. `fields` is empty for a
-// document without fields.
+// SignatureResultDocumentsMode: `fields` for a document with fields,
+// `read_and_agree` for a document without.
 //
 // SignatureResultDocumentsMode is a string with known values below. The set is
 // open: other values may appear and never cause an error.
@@ -10312,13 +9734,10 @@ const (
 // [Fields](/core-technology/electronic-signature/report-electronic-signature#fields).
 type SignatureFieldResult struct {
 	// The field's key, as used in `sign.field_values`.
-	Key  string                   `json:"key"`
-	Type SignatureFieldResultType `json:"type"`
-
-	// The signer role that filled the field: a built-in role (`verified_person`,
-	// `legal_representative`, `key_people`) or a custom co-signer role key.
-	Role  string `json:"role"`
-	Label string `json:"label"`
+	Key   string                   `json:"key"`
+	Type  SignatureFieldResultType `json:"type"`
+	Role  SignatureFieldResultRole `json:"role"`
+	Label string                   `json:"label"`
 
 	// Page number, from 1. For a Word document, a page of the converted PDF.
 	Page int64 `json:"page"`
@@ -10337,46 +9756,28 @@ type SignatureFieldResult struct {
 	Required bool    `json:"required"`
 
 	// A string for `text`, `email`, `full_name`, `date_signed` and `data`, a
-	// `YYYY-MM-DD` string for a `date` field, and a boolean for a `checkbox`. For
-	// an applied signature or initials, an object: `method` (`typed` or `drawn`),
-	// `typed_text` (the name the signer signs under, or its initials, with single
-	// spaces; `null` when drawn), `font` (the handwriting style of a typed one, or
-	// `null`), `image_sha256` and `device` (`phone`, `tablet` or `desktop`). A
-	// typed name is as long as the signer's name. At the Advanced and Qualified
-	// levels it is always the verified name. At the Simple level it is verified
-	// only when `signer.name_source` is `verified`. `null` when empty.
+	// boolean for a `checkbox`, and `true` for an applied signature or initials.
+	// `null` when empty.
 	Value any `json:"value"`
 
-	// The value as text: dates in the field's `date_format`, `Checked` or `Not
-	// checked` for a checkbox, and the typed name or initials for a typed signature
-	// or initials. `null` for a drawn one.
+	// The value as stamped on the page: dates in the field's `date_format`, `Yes`
+	// or `No` for a checkbox, `Signed` for a signature or initials.
 	DisplayValue string `json:"display_value"`
 
-	// Never returned.
+	// Where the value came from: `signer` (typed, ticked or applied by the signer),
+	// `identity` (the verified ID), `contact` (the verified email or phone),
+	// `company` (the verified company), `session` (`vendor_data`), `metadata`,
+	// `api` (`sign.field_values`) or `signing_time` (the date signed).
 	ValueSource SignatureFieldResultValueSource `json:"value_source"`
-
-	// When the field got its value. `null` while it is empty, and again for a
-	// `date_signed` field after an Advanced (AES) signing failed and went back to
-	// review, until the signer confirms a new code.
-	FilledAt time.Time `json:"filled_at"`
-
-	// Never returned. Use `image_file`.
-	ImageURL string `json:"image_url"`
+	FilledAt    time.Time                       `json:"filled_at"`
 
 	// Signature and initials only: the path of the applied image. See [Download a
 	// signature image](/sessions-api/electronic-signature/download-field-image).
-	ImageFile string `json:"image_file"`
+	ImageURL string `json:"image_url"`
 
-	// Why a field filled by Didit has no value: `not_verified` (the identity or
-	// contact was not verified), `not_applicable` (a company field on a person's
-	// own signature), `not_provided` (the source has no value) or
-	// `set_at_confirmation` (a signing date before the signer confirms). Otherwise
-	// `null`.
+	// `source_empty` when a pre-filled field had no value in the session and
+	// `signature_field_data_missing_action` let the signer sign anyway.
 	ValueUnavailableReason SignatureFieldResultValueUnavailableReason `json:"value_unavailable_reason"`
-
-	// For `text` fields, the value Didit pre-filled when the attempt started
-	// (`null` when nothing pre-filled it).
-	PrefilledValue string `json:"prefilled_value"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
@@ -10402,10 +9803,24 @@ const (
 	SignatureFieldResultTypeCheckbox   SignatureFieldResultType = "checkbox"
 	SignatureFieldResultTypeEmail      SignatureFieldResultType = "email"
 	SignatureFieldResultTypeData       SignatureFieldResultType = "data"
-	SignatureFieldResultTypeDate       SignatureFieldResultType = "date"
 )
 
-// SignatureFieldResultValueSource: Never returned.
+// SignatureFieldResultRole is a string with known values below. The set is
+// open: other values may appear and never cause an error.
+type SignatureFieldResultRole string
+
+// Known values of SignatureFieldResultRole.
+const (
+	SignatureFieldResultRoleVerifiedPerson      SignatureFieldResultRole = "verified_person"
+	SignatureFieldResultRoleLegalRepresentative SignatureFieldResultRole = "legal_representative"
+	SignatureFieldResultRoleKeyPeople           SignatureFieldResultRole = "key_people"
+)
+
+// SignatureFieldResultValueSource: Where the value came from: `signer` (typed,
+// ticked or applied by the signer), `identity` (the verified ID), `contact`
+// (the verified email or phone), `company` (the verified company), `session`
+// (`vendor_data`), `metadata`, `api` (`sign.field_values`) or `signing_time`
+// (the date signed).
 //
 // SignatureFieldResultValueSource is a string with known values below. The set
 // is open: other values may appear and never cause an error.
@@ -10423,11 +9838,9 @@ const (
 	SignatureFieldResultValueSourceSigningTime SignatureFieldResultValueSource = "signing_time"
 )
 
-// SignatureFieldResultValueUnavailableReason: Why a field filled by Didit has
-// no value: `not_verified` (the identity or contact was not verified),
-// `not_applicable` (a company field on a person's own signature),
-// `not_provided` (the source has no value) or `set_at_confirmation` (a signing
-// date before the signer confirms). Otherwise `null`.
+// SignatureFieldResultValueUnavailableReason: `source_empty` when a pre-filled
+// field had no value in the session and `signature_field_data_missing_action`
+// let the signer sign anyway.
 //
 // SignatureFieldResultValueUnavailableReason is a string with known values
 // below. The set is open: other values may appear and never cause an error.
@@ -10435,16 +9848,15 @@ type SignatureFieldResultValueUnavailableReason string
 
 // Known values of SignatureFieldResultValueUnavailableReason.
 const (
-	SignatureFieldResultValueUnavailableReasonNotVerified       SignatureFieldResultValueUnavailableReason = "not_verified"
-	SignatureFieldResultValueUnavailableReasonNotApplicable     SignatureFieldResultValueUnavailableReason = "not_applicable"
-	SignatureFieldResultValueUnavailableReasonNotProvided       SignatureFieldResultValueUnavailableReason = "not_provided"
-	SignatureFieldResultValueUnavailableReasonSetAtConfirmation SignatureFieldResultValueUnavailableReason = "set_at_confirmation"
+	SignatureFieldResultValueUnavailableReasonSourceEmpty SignatureFieldResultValueUnavailableReason = "source_empty"
 )
 
-// SignatureResultAdoptedSignature: Never returned. Read each signature or
-// initials in `documents[].fields[].value`.
+// SignatureResultAdoptedSignature: The signature and initials the signer
+// adopted for signature and initials fields. `null` until the signer adopts
+// one.
 type SignatureResultAdoptedSignature struct {
-	// `typed` or `drawn`.
+	// `typed`: the verified name in a handwriting style. `drawn`: drawn with a
+	// finger or a mouse.
 	Method SignatureResultAdoptedSignatureMethod `json:"method"`
 
 	// The handwriting style of a typed signature. `null` when drawn.
@@ -10461,7 +9873,8 @@ func (r *SignatureResultAdoptedSignature) UnmarshalJSON(data []byte) error {
 	return unmarshalResponse(data, r, &r.JSON)
 }
 
-// SignatureResultAdoptedSignatureMethod: `typed` or `drawn`.
+// SignatureResultAdoptedSignatureMethod: `typed`: the verified name in a
+// handwriting style. `drawn`: drawn with a finger or a mouse.
 //
 // SignatureResultAdoptedSignatureMethod is a string with known values below.
 // The set is open: other values may appear and never cause an error.
@@ -10519,7 +9932,6 @@ const (
 	SignatureResultWarningsCodeSignatureIdentityNotVerified SignatureResultWarningsCode = "SIGNATURE_IDENTITY_NOT_VERIFIED"
 	SignatureResultWarningsCodeSignatureDocumentChanged     SignatureResultWarningsCode = "SIGNATURE_DOCUMENT_CHANGED"
 	SignatureResultWarningsCodeSignatureFieldDataMissing    SignatureResultWarningsCode = "SIGNATURE_FIELD_DATA_MISSING"
-	SignatureResultWarningsCodeSignatureVoided              SignatureResultWarningsCode = "SIGNATURE_VOIDED"
 )
 
 // SignatureResultValidation: The last cryptographic check of the signed
@@ -10533,31 +9945,10 @@ type SignatureResultValidation struct {
 	Valid bool `json:"valid"`
 
 	// `signature_provider_outcome_unknown` while `valid` is `null` (the signing
-	// outcome is not known yet); `signature_provider_failed` when the signing ended
-	// without a signature (the qualified trust service provider for a Qualified
-	// (QES) signing, or Didit's own seal for an Advanced (AES) signing that failed
-	// before anything was stored): `status` is `review`, `valid` is `false`,
-	// nothing is signed or charged, and the signer can ask for a new code and sign
-	// again; it clears once the new code is confirmed. After a failed Advanced
-	// (AES) seal the signer's counters are restored so a new code can always be
-	// asked for: the failed confirmation's code check is given back
-	// (`confirmation.attempts` goes down by one, so the signer has that code check
-	// available again) and, when all five code sends were used, one send is given
-	// back so a new code can be requested. A Qualified (QES) failure restores
-	// neither, so its limit of five code sends never resets. The signing date that
-	// the failed confirmation computed is cleared too: each `date_signed` field has
-	// `value` `null` and `filled_at` `null` until the new code is confirmed, and
-	// values the signer entered are kept; `signature_document_invalid` when Didit
-	// can't sign a document as it was uploaded (for example a PDF whose structure
-	// can't be read for signing, or one its author certified so no changes are
-	// allowed): an Advanced (AES) signing ends with `status` `declined`, nothing is
-	// signed or charged, and `detail` asks for a corrected PDF and a new signing
-	// request.
-	Reason string `json:"reason"`
-
-	// Present with `signature_document_invalid`: what to do next, for example `Ask
-	// the sender for a corrected PDF and a new signing request.`
-	Detail    string                               `json:"detail"`
+	// outcome is not known yet); `signature_provider_failed` when the qualified
+	// trust service provider ended a Qualified (QES) signing without a signature:
+	// the attempt is back at review and the signer can ask for a new code.
+	Reason    string                               `json:"reason"`
 	CheckedAt time.Time                            `json:"checked_at"`
 	Documents []SignatureResultValidationDocuments `json:"documents"`
 
@@ -10751,71 +10142,6 @@ type SignatureResultPlaceUnavailableReason string
 // Known values of SignatureResultPlaceUnavailableReason.
 const (
 	SignatureResultPlaceUnavailableReasonNotCollected SignatureResultPlaceUnavailableReason = "not_collected"
-)
-
-// SignatureResultSignerMode: `multiple` when several people co-sign.
-//
-// SignatureResultSignerMode is a string with known values below. The set is
-// open: other values may appear and never cause an error.
-type SignatureResultSignerMode string
-
-// Known values of SignatureResultSignerMode.
-const (
-	SignatureResultSignerModeSingle   SignatureResultSignerMode = "single"
-	SignatureResultSignerModeMultiple SignatureResultSignerMode = "multiple"
-)
-
-// SignatureResultSignerOrderMode: Co-signing order (`sequential` or `parallel`)
-// when `signer_mode` is `multiple`, otherwise `null`.
-//
-// SignatureResultSignerOrderMode is a string with known values below. The set
-// is open: other values may appear and never cause an error.
-type SignatureResultSignerOrderMode string
-
-// Known values of SignatureResultSignerOrderMode.
-const (
-	SignatureResultSignerOrderModeSequential SignatureResultSignerOrderMode = "sequential"
-	SignatureResultSignerOrderModeParallel   SignatureResultSignerOrderMode = "parallel"
-)
-
-// SignatureResultSigners is a response object.
-type SignatureResultSigners struct {
-	ID           string                       `json:"id"`
-	Role         string                       `json:"role"`
-	Label        string                       `json:"label"`
-	Order        int64                        `json:"order"`
-	Name         string                       `json:"name"`
-	Email        string                       `json:"email"`
-	Status       SignatureResultSignersStatus `json:"status"`
-	SigningURL   string                       `json:"signing_url"`
-	SignedAt     time.Time                    `json:"signed_at"`
-	DeclinedAt   time.Time                    `json:"declined_at"`
-	VoidedAt     time.Time                    `json:"voided_at"`
-	InviteSentAt time.Time                    `json:"invite_sent_at"`
-
-	// JSON describes the decoded object: raw JSON, present, null and unknown
-	// fields.
-	JSON ResponseJSON `json:"-"`
-}
-
-// UnmarshalJSON decodes SignatureResultSigners leniently.
-func (r *SignatureResultSigners) UnmarshalJSON(data []byte) error {
-	return unmarshalResponse(data, r, &r.JSON)
-}
-
-// SignatureResultSignersStatus is a string with known values below. The set is
-// open: other values may appear and never cause an error.
-type SignatureResultSignersStatus string
-
-// Known values of SignatureResultSignersStatus.
-const (
-	SignatureResultSignersStatusIntro    SignatureResultSignersStatus = "intro"
-	SignatureResultSignersStatusReview   SignatureResultSignersStatus = "review"
-	SignatureResultSignersStatusCode     SignatureResultSignersStatus = "code"
-	SignatureResultSignersStatusSigning  SignatureResultSignersStatus = "signing"
-	SignatureResultSignersStatusSigned   SignatureResultSignersStatus = "signed"
-	SignatureResultSignersStatusDeclined SignatureResultSignersStatus = "declined"
-	SignatureResultSignersStatusVoided   SignatureResultSignersStatus = "voided"
 )
 
 // SessionDecisionIPAnalyses is a response object.
@@ -12429,25 +11755,12 @@ type SessionDecisionDatabaseValidationsWarnings struct {
 	// value matching its module (e.g. `PHONE` inside
 	// `phone_verifications[].warnings`), but the enum above is authoritative across
 	// all feature warnings on the decision payload.
-	Feature SessionDecisionDatabaseValidationsWarningsFeature `json:"feature"`
-	Risk    string                                            `json:"risk"`
-
-	// Extra context for the warning, when available. On
-	// `COULD_NOT_PERFORM_DATABASE_VALIDATION`, `services` lists each check that ran
-	// without a usable answer, once, and `reason`, when present, is the warning's
-	// `long_description`. Beside `DATABASE_VALIDATION_NO_MATCH`, `reason` gives
-	// each listed check's own reason, or else the cause its `outcome_code` names:
-	// `INCONCLUSIVE`, the search ran but could not confirm or rule out a match;
-	// `BIOMETRIC_IMAGE_UNUSABLE`, the source could not use the submitted data;
-	// `REGISTRY_UNAVAILABLE` or `REGISTRY_ERROR`, the source did not return a
-	// result; `INVALID_INPUT` or `INVALID_DOCUMENT_FORMAT`, the source refused the
-	// submitted data; a missing or other outcome, the source did not return a
-	// definitive result. See [Database Validation
-	// warnings](/core-technology/database-validation/database-validation-warnings#which-checks-the-could-not-perform-warning-lists).
-	AdditionalData   map[string]any `json:"additional_data"`
-	LogType          string         `json:"log_type"`
-	ShortDescription string         `json:"short_description"`
-	LongDescription  string         `json:"long_description"`
+	Feature          SessionDecisionDatabaseValidationsWarningsFeature `json:"feature"`
+	Risk             string                                            `json:"risk"`
+	AdditionalData   map[string]any                                    `json:"additional_data"`
+	LogType          string                                            `json:"log_type"`
+	ShortDescription string                                            `json:"short_description"`
+	LongDescription  string                                            `json:"long_description"`
 
 	// The workflow graph node ID that generated this warning
 	NodeID string `json:"node_id"`
@@ -14340,43 +13653,30 @@ func (r *SessionDecisionResubmissionsRequestedBy) UnmarshalJSON(data []byte) err
 // of session webhooks. `null` when the session was never evaluated, for example
 // a workflow without a face capture. Fields with no recorded value are `null`.
 // A native SDK below 4.10.0, or one that does not report its version, cannot
-// show the consent step: until February 19, 2027 its face captures run as
-// before, and a session that required consent then reports `status: "pending"`
-// with `reason: "BIOMETRIC_CONSENT_UNSUPPORTED_SDK"`. From February 19, 2027,
-// the face captures of a native SDK below 4.10.0 answer `409` with `reason:
-// "BIOMETRIC_CONSENT_UNSUPPORTED_SDK"` for a person in Illinois, Texas or
-// Colorado while the consent the session requires is still missing. A refused
-// capture collects no face, so this object keeps `status: "pending"` with
-// `reason: null` unless an older SDK captured a face earlier in the session.
-// See [Biometric
-// consent](/getting-started/biometric-consent#from-february-19-2027).
+// show the consent step: its face captures run as before, and a session that
+// required consent then reports `status: "pending"` with `reason:
+// "BIOMETRIC_CONSENT_UNSUPPORTED_SDK"`. See [Biometric
+// consent](/getting-started/biometric-consent).
 type SessionDecisionBiometricConsent struct {
 	// Whether the session must collect explicit biometric consent. Never goes back
 	// to `false`.
 	Required bool `json:"required"`
 
 	// Why consent is required, or how it was satisfied. `declared_state`: you
-	// declared a covered state or Quebec (`user_state`, or a US address in
-	// `expected_details`). `ip_state`: the person's IP is in Illinois, Texas,
-	// Colorado or Quebec. `ip_unknown`: the evidence places the person in the US
-	// but the state cannot be told (the IP is in the US with no state, or cannot be
-	// located while your details or the document place the person in the US).
-	// `document_issuer`: the identity document was issued by a covered state or
-	// Quebec. `forced`: the application's mode is Always. `customer_collected`: you
-	// sent `biometric_consent` when creating the session. `null` while not
-	// required.
+	// declared a covered state (`user_state`, or a US address in
+	// `expected_details`). `ip_state`: the person's IP is in a covered state
+	// (Illinois, Texas, Colorado). `ip_unknown`: the evidence places the person in
+	// the US but the state cannot be told (the IP is in the US with no state, or
+	// cannot be located while your details or the document place the person in the
+	// US). `document_issuer`: the identity document was issued by a covered state.
+	// `forced`: the application's mode is Always. `customer_collected`: you sent
+	// `biometric_consent` when creating the session. `null` while not required.
 	Trigger SessionDecisionBiometricConsentTrigger `json:"trigger"`
 
 	// `not_required`; `pending` (required and not given: the person has not
-	// answered yet, or `reason` says why it was not collected. A finished session
-	// can still say so: when a selfie was taken before the need was known and the
-	// person never answered, the session goes to `In Review` instead of
-	// `Approved`); `given`; `declined` (the person declined and the session ended
-	// as `Declined`); `alternative_selected` (Quebec only: the person chose the
-	// verification that uses no biometrics, `verification_mode` is
-	// `non_biometric_alternative`, and the session's face data was deleted. The
-	// session goes to `In Review` for a person to decide; this value stays after
-	// they do, so read the session's own `status` for the outcome).
+	// answered yet, or `reason` says why it was not collected); `given`; `declined`
+	// (a decline was recorded and the session ended as `Declined`; no Didit screen
+	// offers a decline today).
 	Status SessionDecisionBiometricConsentStatus `json:"status"`
 
 	// When consent was given. For `customer_collected`, the `given_at` you sent.
@@ -14440,14 +13740,9 @@ type SessionDecisionBiometricConsent struct {
 	// ISO 3166-2 subdivision that issued the identity document, read at ID capture.
 	DocumentState string `json:"document_state"`
 
-	// Jurisdictions whose biometric law covers the person: US states as USPS codes
-	// (for example `IL`), and `CA-QC` for Quebec. `US` when the evidence places the
-	// person in the US but no state is known. Empty when none applies. More than
-	// one can be listed, and the shortest limit among them applies. Each of these
-	// counts: `user_state`; the US address in `expected_details`, when no
-	// `user_state` is sent or `biometric_consent` is sent; the person's IP; and the
-	// state that issued the ID document. The IP, the ID document and an address on
-	// its own count only when the workflow captures a face.
+	// US states (USPS codes, for example `IL`) whose biometric law covers the
+	// person. `US` when the evidence places the person in the US but no state is
+	// known. Empty when none applies.
 	Jurisdictions []string `json:"jurisdictions"`
 
 	// The shortest biometric retention limit, in months, among `jurisdictions`.
@@ -14466,20 +13761,9 @@ type SessionDecisionBiometricConsent struct {
 	// otherwise `null`.
 	DeclineReason SessionDecisionBiometricConsentDeclineReason `json:"decline_reason"`
 
-	// When the decline, or the Quebec alternative, deleted the session's face
-	// images, videos and face templates. `null` unless a decline or the alternative
-	// was recorded.
+	// When the decline deleted the session's face images, videos and face
+	// templates. `null` unless a decline was recorded.
 	FaceDataDeletedAt time.Time `json:"face_data_deleted_at"`
-
-	// Id of the record Didit wrote with the person's answer. Quote it when you ask
-	// Didit about the answer. Also set for consent you collected yourself
-	// (`customer_collected`). `null` while the person has not answered.
-	ReceiptID string `json:"receipt_id"`
-
-	// `non_biometric_alternative` when the person chose the verification that uses
-	// no biometrics (`status: "alternative_selected"`, Quebec only), otherwise
-	// `null`.
-	VerificationMode SessionDecisionBiometricConsentVerificationMode `json:"verification_mode"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
@@ -14492,15 +13776,15 @@ func (r *SessionDecisionBiometricConsent) UnmarshalJSON(data []byte) error {
 }
 
 // SessionDecisionBiometricConsentTrigger: Why consent is required, or how it
-// was satisfied. `declared_state`: you declared a covered state or Quebec
-// (`user_state`, or a US address in `expected_details`). `ip_state`: the
-// person's IP is in Illinois, Texas, Colorado or Quebec. `ip_unknown`: the
-// evidence places the person in the US but the state cannot be told (the IP is
-// in the US with no state, or cannot be located while your details or the
-// document place the person in the US). `document_issuer`: the identity
-// document was issued by a covered state or Quebec. `forced`: the application's
-// mode is Always. `customer_collected`: you sent `biometric_consent` when
-// creating the session. `null` while not required.
+// was satisfied. `declared_state`: you declared a covered state (`user_state`,
+// or a US address in `expected_details`). `ip_state`: the person's IP is in a
+// covered state (Illinois, Texas, Colorado). `ip_unknown`: the evidence places
+// the person in the US but the state cannot be told (the IP is in the US with
+// no state, or cannot be located while your details or the document place the
+// person in the US). `document_issuer`: the identity document was issued by a
+// covered state. `forced`: the application's mode is Always.
+// `customer_collected`: you sent `biometric_consent` when creating the session.
+// `null` while not required.
 //
 // SessionDecisionBiometricConsentTrigger is a string with known values below.
 // The set is open: other values may appear and never cause an error.
@@ -14518,15 +13802,8 @@ const (
 
 // SessionDecisionBiometricConsentStatus: `not_required`; `pending` (required
 // and not given: the person has not answered yet, or `reason` says why it was
-// not collected. A finished session can still say so: when a selfie was taken
-// before the need was known and the person never answered, the session goes to
-// `In Review` instead of `Approved`); `given`; `declined` (the person declined
-// and the session ended as `Declined`); `alternative_selected` (Quebec only:
-// the person chose the verification that uses no biometrics,
-// `verification_mode` is `non_biometric_alternative`, and the session's face
-// data was deleted. The session goes to `In Review` for a person to decide;
-// this value stays after they do, so read the session's own `status` for the
-// outcome).
+// not collected); `given`; `declined` (a decline was recorded and the session
+// ended as `Declined`; no Didit screen offers a decline today).
 //
 // SessionDecisionBiometricConsentStatus is a string with known values below.
 // The set is open: other values may appear and never cause an error.
@@ -14534,11 +13811,10 @@ type SessionDecisionBiometricConsentStatus string
 
 // Known values of SessionDecisionBiometricConsentStatus.
 const (
-	SessionDecisionBiometricConsentStatusNotRequired         SessionDecisionBiometricConsentStatus = "not_required"
-	SessionDecisionBiometricConsentStatusPending             SessionDecisionBiometricConsentStatus = "pending"
-	SessionDecisionBiometricConsentStatusGiven               SessionDecisionBiometricConsentStatus = "given"
-	SessionDecisionBiometricConsentStatusDeclined            SessionDecisionBiometricConsentStatus = "declined"
-	SessionDecisionBiometricConsentStatusAlternativeSelected SessionDecisionBiometricConsentStatus = "alternative_selected"
+	SessionDecisionBiometricConsentStatusNotRequired SessionDecisionBiometricConsentStatus = "not_required"
+	SessionDecisionBiometricConsentStatusPending     SessionDecisionBiometricConsentStatus = "pending"
+	SessionDecisionBiometricConsentStatusGiven       SessionDecisionBiometricConsentStatus = "given"
+	SessionDecisionBiometricConsentStatusDeclined    SessionDecisionBiometricConsentStatus = "declined"
 )
 
 // SessionDecisionBiometricConsentReason: `BIOMETRIC_CONSENT_UNSUPPORTED_SDK`:
@@ -14571,39 +13847,16 @@ const (
 	SessionDecisionBiometricConsentDeclineReasonBiometricConsentDeclined SessionDecisionBiometricConsentDeclineReason = "BIOMETRIC_CONSENT_DECLINED"
 )
 
-// SessionDecisionBiometricConsentVerificationMode: `non_biometric_alternative`
-// when the person chose the verification that uses no biometrics (`status:
-// "alternative_selected"`, Quebec only), otherwise `null`.
-//
-// SessionDecisionBiometricConsentVerificationMode is a string with known values
-// below. The set is open: other values may appear and never cause an error.
-type SessionDecisionBiometricConsentVerificationMode string
-
-// Known values of SessionDecisionBiometricConsentVerificationMode.
-const (
-	SessionDecisionBiometricConsentVerificationModeNonBiometricAlternative SessionDecisionBiometricConsentVerificationMode = "non_biometric_alternative"
-)
-
-// BiometricRetention: When the live biometric data of this session is scheduled
-// to be deleted.
+// BiometricRetention: When the live biometric data of this session is deleted.
 type BiometricRetention struct {
 	// Codes of the US states whose biometric rules set a deletion limit for this
-	// person (`US` when the state is unknown). Empty when none applies. More than
-	// one can be listed, and the shortest limit among them applies to `deletes_at`.
-	// Each of these counts: `user_state`; the US address in `expected_details`,
-	// when no `user_state` is sent or `biometric_consent` is sent; the person's IP;
-	// and the state that issued the ID document. The IP, the ID document and an
-	// address on its own count only when the workflow captures a face. A document
-	// read by the ID Verification API also counts when its request is saved
-	// (`save_api_request`), for everything with the same `vendor_data`. When your
-	// verifications show that one `vendor_data` is used for several people, a
-	// session that no state covers itself gets no state from the others.
+	// person (`US` when the state is unknown). Empty when none applies.
 	Jurisdictions []string `json:"jurisdictions"`
 
-	// The scheduled deletion date of the live biometric data (face images and
-	// templates) of this session, from your application's retention setting and,
-	// where one applies, the legal limit for the person's jurisdiction. `null` when
-	// no date applies yet.
+	// The date the live biometric data (face images and templates) of this session
+	// is deleted, from your application's retention setting and, where one applies,
+	// the legal limit for the person's jurisdiction. `null` when no date applies
+	// yet.
 	DeletesAt time.Time `json:"deletes_at"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
@@ -15192,18 +14445,7 @@ type SessionsListResponseResultsAdditionalDetailsFaceMatch struct {
 	// Face-match similarity score, rounded to 2 decimals.
 	Score float64 `json:"score"`
 
-	// Expiring (presigned) URL of the reference face image. When the reference is
-	// the session's own document, a blurred portrait variant was stored for that
-	// document (`Portrait` in `document_blur_fields_by_country` at capture), and
-	// its workflow still blurs `Portrait`, this is the blurred document portrait
-	// (also when the comparison used the photo read from the NFC chip); otherwise
-	// the original reference image is returned. This applies to face matches
-	// recorded after this change; matches recorded before this change keep their
-	// stored reference image. Omitted when no reference image is available, on a
-	// shared-session import whose compared document was superseded before import,
-	// or when a recorded blurred portrait could not be copied during import and the
-	// recipient workflow blurs `Portrait` (non-blurring workflows still receive the
-	// copied original).
+	// Expiring (presigned) URL of the source face image.
 	SourceImage string `json:"source_image"`
 
 	// Expiring (presigned) URL of the target face image.
@@ -18779,9 +18021,7 @@ type SessionsUploadKYBDocumentsParams struct {
 	// protected PDF, empty for any other file.
 	DocumentPasswords Opt[[]string] `json:"document_passwords"`
 
-	// Required document group this upload answers. For Australian companies (AU)
-	// only, set document_group=COMPANY_DETAILS while that group is pending to file
-	// a REGISTRY_EXCERPT there.
+	// Required document group this upload answers.
 	DocumentGroup Opt[SessionsUploadKYBDocumentsParamsDocumentGroup] `json:"document_group"`
 
 	// Locale used to translate the response of the next step.
@@ -18798,9 +18038,7 @@ func (r SessionsUploadKYBDocumentsParams) MarshalJSON() ([]byte, error) {
 }
 
 // SessionsUploadKYBDocumentsParamsDocumentGroup: Required document group this
-// upload answers. For Australian companies (AU) only, set
-// document_group=COMPANY_DETAILS while that group is pending to file a
-// REGISTRY_EXCERPT there.
+// upload answers.
 //
 // SessionsUploadKYBDocumentsParamsDocumentGroup is a string with known values
 // below. The set is open: other values may appear and never cause an error.
@@ -18889,22 +18127,17 @@ type SessionImportJob struct {
 
 	// What a dry run found: `total`, `by_status`, `already_in_didit`,
 	// `same_person`, `not_finished`, `failed`, `unmapped_statuses` and `checks`
-	// (only the checks that fired, the same list as the job's `checks`). A row with
-	// an invalid or future `biometric_consent_at` is counted in
-	// `dry_run_summary.failed` and in none of the other counts, as the import
-	// itself rejects it.
-	DryRunSummary map[string]any `json:"dry_run_summary"`
-
-	// Whether face templates are built from the imported selfies.
-	FaceTemplatesEnabled   bool      `json:"face_templates_enabled"`
-	LawfulBasisConfirmedAt time.Time `json:"lawful_basis_confirmed_at"`
-	NotFinishedCount       int64     `json:"not_finished_count"`
-	SamePersonCount        int64     `json:"same_person_count"`
-	FaceTemplatesCount     int64     `json:"face_templates_count"`
-	FaceDuplicatesCount    int64     `json:"face_duplicates_count"`
-	FaceBlocklistHitsCount int64     `json:"face_blocklist_hits_count"`
-	CreatedByName          string    `json:"created_by_name"`
-	CreatedByEmail         string    `json:"created_by_email"`
+	// (only the checks that fired, the same list as the job's `checks`).
+	DryRunSummary          map[string]any `json:"dry_run_summary"`
+	FaceTemplatesEnabled   bool           `json:"face_templates_enabled"`
+	LawfulBasisConfirmedAt time.Time      `json:"lawful_basis_confirmed_at"`
+	NotFinishedCount       int64          `json:"not_finished_count"`
+	SamePersonCount        int64          `json:"same_person_count"`
+	FaceTemplatesCount     int64          `json:"face_templates_count"`
+	FaceDuplicatesCount    int64          `json:"face_duplicates_count"`
+	FaceBlocklistHitsCount int64          `json:"face_blocklist_hits_count"`
+	CreatedByName          string         `json:"created_by_name"`
+	CreatedByEmail         string         `json:"created_by_email"`
 
 	// The monthly limit this job counts against: `provider` for a migration read
 	// from another provider (`source=provider`), `file` for an upload or file URL.
@@ -18937,18 +18170,6 @@ type SessionImportJob struct {
 
 	// Who undid the import.
 	UndoneBy string `json:"undone_by"`
-
-	// Version of the attestation wording the operator confirmed; `null` when nobody
-	// attested.
-	BiometricAttestationVersion string `json:"biometric_attestation_version"`
-
-	// Whether the operator attested a lawful basis for the job's selfies and
-	// liveness videos.
-	BiometricAttestationCoversSelfies bool `json:"biometric_attestation_covers_selfies"`
-
-	// Whether the job was started with `skip_selfies`: no selfie or liveness video
-	// is ingested.
-	BiometricSkipSelfies bool `json:"biometric_skip_selfies"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
@@ -19258,12 +18479,10 @@ type SessionsImportsCreateParams struct {
 	SourceFormat Opt[SessionsImportsCreateParamsSourceFormat] `json:"source_format"`
 
 	// HTTPS URL of the file, resolving to a public address (private/loopback
-	// networks are rejected). Redirects are not followed: a URL that answers with
-	// any 3xx status fails the import. Required for a file import and for a
-	// provider migration whose provider is read from uploaded record IDs or an
-	// export file (`GET /v3/session/imports/providers/` gives each provider's
-	// mode). Not needed when `source` is `provider` and Didit reads the account
-	// with `credentials`.
+	// networks are rejected). Required for a file import and for a provider
+	// migration whose provider is read from uploaded record IDs or an export file
+	// (`GET /v3/session/imports/providers/` gives each provider's mode). Not needed
+	// when `source` is `provider` and Didit reads the account with `credentials`.
 	SourceFileURL Opt[string] `json:"source_file_url"`
 
 	// `provider` makes this a migration from another identity verification
@@ -19295,22 +18514,9 @@ type SessionsImportsCreateParams struct {
 	// Requires `lawful_basis_confirmed`.
 	FaceTemplates Opt[bool] `json:"face_templates"`
 
-	// Attest that you have a lawful basis to share the selfies and liveness videos
-	// of this import with Didit as processor. Without it, the import keeps every
-	// KYC record and leaves the face media out, unless a record carries its own
-	// `biometric_consent_at`. A record of a person in a US state whose law covers
-	// biometrics (Illinois, Texas, Colorado) needs its own `biometric_consent_at`
-	// whatever you attest. Required for `face_templates`.
+	// Confirms you have a lawful basis to share these selfies with Didit as
+	// processor.
 	LawfulBasisConfirmed Opt[bool] `json:"lawful_basis_confirmed"`
-
-	// Import the KYC records only: no selfie or liveness video is ingested, not
-	// even for a record that carries its own `biometric_consent_at`, and no face
-	// template is built. Cannot be combined with `face_templates`.
-	SkipSelfies Opt[bool] `json:"skip_selfies"`
-
-	// Version of the attestation wording you confirmed. Defaults to the current
-	// version. Recorded on the job with who confirmed it and from where.
-	BiometricAttestationVersion Opt[string] `json:"biometric_attestation_version"`
 
 	// Canonical CSV or NDJSON file. Use NDJSON for large imports. Maximum upload
 	// size 25 MB (use `source_file_url` for bigger files). Mutually exclusive with
@@ -20014,21 +19220,6 @@ type SessionsImportsRetryParams struct {
 	// The record IDs or export file again, for `api_ids` and `export_file`
 	// providers.
 	File Opt[File] `json:"-" form:"file"`
-
-	// Attest lawful basis for ingesting selfies and liveness videos on the retry.
-	// File and API retries create a new job and require re-attesting; in-place
-	// Sumsub provider resumes preserve the original job's recorded attestation
-	// unless you override it.
-	LawfulBasisConfirmed Opt[bool] `json:"lawful_basis_confirmed"`
-
-	// Import the KYC records only: no selfie or liveness video is ingested, not
-	// even for a record that carries its own `biometric_consent_at`, and no face
-	// template is built. Cannot be combined with `face_templates`.
-	SkipSelfies Opt[bool] `json:"skip_selfies"`
-
-	// Version of the attestation wording you confirmed. Defaults to the current
-	// version. Recorded on the job with who confirmed it and from where.
-	BiometricAttestationVersion Opt[string] `json:"biometric_attestation_version"`
 }
 
 // MarshalJSON encodes the fields that are set.
@@ -20049,22 +19240,9 @@ type SessionsImportsStartParams struct {
 	// Requires `lawful_basis_confirmed`.
 	FaceTemplates Opt[bool] `json:"face_templates"`
 
-	// Sent on its own, it replaces the attestation saved on the job: `true` records
-	// a new attestation, `false` withdraws it (and turns `face_templates` off).
-	// Left out, the saved attestation is kept, so a request that only changes
-	// `face_templates` never wipes it.
+	// Confirms you have a lawful basis to share these selfies with Didit as
+	// processor.
 	LawfulBasisConfirmed Opt[bool] `json:"lawful_basis_confirmed"`
-
-	// Import the KYC records only: no selfie or liveness video is ingested, not
-	// even for a record that carries its own `biometric_consent_at`, and no face
-	// template is built. Cannot be combined with `face_templates`. Sending `false`
-	// lifts a skip chosen on the dry run. Sending `true` clears the attestation and
-	// `face_templates`.
-	SkipSelfies Opt[bool] `json:"skip_selfies"`
-
-	// Version of the attestation wording you confirmed. Defaults to the current
-	// version. Recorded on the job with who confirmed it and from where.
-	BiometricAttestationVersion Opt[string] `json:"biometric_attestation_version"`
 }
 
 // MarshalJSON encodes the fields that are set.
@@ -20410,20 +19588,6 @@ func (r SessionsSignaturesDownloadEvidenceParams) MarshalJSON() ([]byte, error) 
 	return marshalParams(r)
 }
 
-// SessionsSignaturesResendResponse is a response object.
-type SessionsSignaturesResendResponse struct {
-	Signatures []SignatureResult `json:"signatures"`
-
-	// JSON describes the decoded object: raw JSON, present, null and unknown
-	// fields.
-	JSON ResponseJSON `json:"-"`
-}
-
-// UnmarshalJSON decodes SessionsSignaturesResendResponse leniently.
-func (r *SessionsSignaturesResendResponse) UnmarshalJSON(data []byte) error {
-	return unmarshalResponse(data, r, &r.JSON)
-}
-
 // SessionsSignaturesValidateParams holds the parameters of
 // Client.Sessions.Signatures.Validate.
 type SessionsSignaturesValidateParams struct {
@@ -20447,20 +19611,6 @@ type SessionsSignaturesValidateResponse struct {
 
 // UnmarshalJSON decodes SessionsSignaturesValidateResponse leniently.
 func (r *SessionsSignaturesValidateResponse) UnmarshalJSON(data []byte) error {
-	return unmarshalResponse(data, r, &r.JSON)
-}
-
-// SessionsSignaturesVoidResponse is a response object.
-type SessionsSignaturesVoidResponse struct {
-	Signatures []SignatureResult `json:"signatures"`
-
-	// JSON describes the decoded object: raw JSON, present, null and unknown
-	// fields.
-	JSON ResponseJSON `json:"-"`
-}
-
-// UnmarshalJSON decodes SessionsSignaturesVoidResponse leniently.
-func (r *SessionsSignaturesVoidResponse) UnmarshalJSON(data []byte) error {
 	return unmarshalResponse(data, r, &r.JSON)
 }
 

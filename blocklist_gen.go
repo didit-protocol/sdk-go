@@ -23,21 +23,11 @@ type BlocklistService struct {
 // takes the session's most recent record, flags it as blocklisted and adds an
 // entry linked to the session to the matching system blocklist (`added_by:
 // "api"`), so new sessions with a matching face, document number, phone number
-// or email address are declined. A face is banned through the face template the
-// session stored. If you select the face and the session's face record has no
-// searchable template, the call returns `400` with a `blocklist_face` reason
-// and nothing is blocklisted, including the other types in the same call. A
-// request that does not select the face is not affected, and a session with no
-// face record returns `400` with a `non_field_errors` reason instead. To block
-// a person whose face record has no searchable template, add a photo of their
-// face to the face blocklist: that uploaded face is an entry of its own, listed
-// and removed with the list entry endpoints, not with `/v3/blocklist/` or
-// `/v3/blocklist/remove/`. While the template is still being written, the call
-// returns `503`: repeat the same request. Every selected item is checked first,
-// so if one is missing nothing is blocklisted; repeating the call for an item
-// already listed keeps its single entry and refreshes `blocklisted_at`. The
-// session itself and sessions that already finished are not changed. A scoped
-// API key needs `workflows: write`.
+// or email address are declined. Every selected item is checked first, so if
+// one is missing nothing is blocklisted; repeating the call for an item already
+// listed keeps its single entry and refreshes `blocklisted_at`. The session
+// itself and sessions that already finished are not changed. A scoped API key
+// needs `workflows: write`.
 //
 //	POST /v3/blocklist/add/
 func (r *BlocklistService) Add(ctx context.Context, params BlocklistAddParams, opts ...option.RequestOption) (*BlocklistAddResponse, error) {
@@ -205,14 +195,7 @@ type BlocklistedItem struct {
 	DocumentNumber string `json:"document_number"`
 
 	// Document items: front image of the document, short-lived signed URL, issued
-	// again on every call; `null` for a scoped API key without `media: read`. When
-	// a blurred front-image variant was generated and stored for the document (at
-	// least one configured field in `document_blur_fields_by_country` for its
-	// issuing country was blurred on the front side at capture) and its workflow,
-	// or the application's default workflow for a standalone ID verification, still
-	// blurs document fields for that country, this is the blurred image, the same
-	// one the session decision returns; otherwise the original front image is
-	// returned (for example, when only a back-side field such as MRZ was blurred).
+	// again on every call; `null` for a scoped API key without `media: read`.
 	FrontImage string `json:"front_image"`
 
 	// Phone items: the phone number in E.164.

@@ -639,9 +639,7 @@ type AMLScreeningHits struct {
 
 	// Weighted identity confidence score (0-100) calculated from name similarity,
 	// date of birth, and country matching. Used to determine if hit is a False
-	// Positive or Possible Match. For a company hit whose name exactly equals one
-	// of the record's aliases in any script, at least the higher of 75 and the
-	// match score threshold, rounded up (see `score_breakdown.score_floor`).
+	// Positive or Possible Match.
 	MatchScore float64 `json:"match_score"`
 
 	// Entity risk score (0-100). Used to determine final AML status (Approved/In
@@ -826,18 +824,6 @@ const (
 // AMLScreeningHitsScoreBreakdown: Detailed breakdown of how the match_score was
 // calculated.
 type AMLScreeningHitsScoreBreakdown struct {
-	// Fields compared for a person hit. Possible values are name, date_of_birth,
-	// country and document_number.
-	ComparedFields []string `json:"compared_fields"`
-
-	// Fields unavailable for comparison because the source listing lacks them.
-	SourceMissingFields []string `json:"source_missing_fields"`
-
-	// Explanation for a person hit when neither date of birth nor document number
-	// was compared. Otherwise null. Company hits have no label. This note does not
-	// affect scoring or review routing.
-	MatchBasis string `json:"match_basis"`
-
 	// Raw name similarity percentage (0-100).
 	NameScore int64 `json:"name_score"`
 
@@ -880,19 +866,7 @@ type AMLScreeningHitsScoreBreakdown struct {
 	// Human-readable description of the document number effect on the score.
 	DocumentNumberEffect string `json:"document_number_effect"`
 
-	// Minimum match score applied to a company hit because the screened name
-	// exactly equals one of the record's aliases in any script, after ignoring
-	// case, spacing, quotes, edge punctuation and a recognized leading legal form
-	// (for example `АО`, `ПАО`, `JSC`). The value is the higher of 75 and the match
-	// score threshold, rounded up. Present only when it raised `total_score`;
-	// absent otherwise.
-	ScoreFloor int64 `json:"score_floor"`
-
-	// Why `score_floor` was applied. Present only together with `score_floor`.
-	ScoreFloorReason AMLScreeningHitsScoreBreakdownScoreFloorReason `json:"score_floor_reason"`
-
-	// Final weighted match score (0-100). Never below `score_floor` when that field
-	// is present.
+	// Final weighted match score (0-100).
 	TotalScore int64 `json:"total_score"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
@@ -918,18 +892,6 @@ const (
 	AMLScreeningHitsScoreBreakdownDocumentNumberMatchTypeMatch        AMLScreeningHitsScoreBreakdownDocumentNumberMatchType = "MATCH"
 	AMLScreeningHitsScoreBreakdownDocumentNumberMatchTypeNeutral      AMLScreeningHitsScoreBreakdownDocumentNumberMatchType = "NEUTRAL"
 	AMLScreeningHitsScoreBreakdownDocumentNumberMatchTypeHardMismatch AMLScreeningHitsScoreBreakdownDocumentNumberMatchType = "HARD_MISMATCH"
-)
-
-// AMLScreeningHitsScoreBreakdownScoreFloorReason: Why `score_floor` was
-// applied. Present only together with `score_floor`.
-//
-// AMLScreeningHitsScoreBreakdownScoreFloorReason is a string with known values
-// below. The set is open: other values may appear and never cause an error.
-type AMLScreeningHitsScoreBreakdownScoreFloorReason string
-
-// Known values of AMLScreeningHitsScoreBreakdownScoreFloorReason.
-const (
-	AMLScreeningHitsScoreBreakdownScoreFloorReasonExactCompanyAlias AMLScreeningHitsScoreBreakdownScoreFloorReason = "exact_company_alias"
 )
 
 // AMLScreeningHitsPEPMatches is a response object.
@@ -2568,20 +2530,13 @@ type PhoneIntelligence struct {
 	// Normalized 0-100 risk score. Higher is riskier.
 	Score float64 `json:"score"`
 
-	// Risk of the line type (for example mobile versus VoIP): `Low`, `Medium` or
-	// `High`. Reported on its own, not derived from `score`.
+	// `Low`, `Medium` or `High`, derived from the score.
 	PhoneTypeRisk string `json:"phone_type_risk"`
 
-	// Line trust on a 0-100 scale where higher is more trusted. It is not derived
-	// from `score`: it counts the line risk flags found (short tenure, porting,
-	// unstable network) and can only be `100` (no flags), `67`, `33` or `0`
-	// (highest-risk band); each step down means more flags. A low `score` with a
-	// trust index of `100` is consistent. `null` when the signal is unavailable.
+	// Inverse of the score, for dashboards that prefer higher is better.
 	PhoneTrustIndex float64 `json:"phone_trust_index"`
 
-	// Stability of the line on its network, from `0` to `8`, where higher means a
-	// longer-held, more stable line and lower means a newer or less stable one.
-	// Returned as received from the network data. `null` when unavailable.
+	// Stability of the line's network.
 	NetworkStabilityIndex float64 `json:"network_stability_index"`
 
 	// Whether the line could be reached on its network at the time of the lookup:
@@ -2820,7 +2775,6 @@ const (
 	WebhookEventMessageStatusUpdated              WebhookEvent = "message.status.updated"
 	WebhookEventMessageReceived                   WebhookEvent = "message.received"
 	WebhookEventContactConsentUpdated             WebhookEvent = "contact.consent.updated"
-	WebhookEventWalletAlertTriggered              WebhookEvent = "wallet.alert.triggered"
 )
 
 // TravelRuleUtxo: The inputs and outputs of a UTXO transfer (BTC, LTC, BCH,
@@ -3888,10 +3842,11 @@ type TravelRuleTransferDetail struct {
 	// masked until ownership is confirmed.
 	BeneficiaryData map[string]any `json:"beneficiary_data"`
 
-	// `matched` tells you whether the names matched. When another organization
-	// supplies the name for comparison, you receive only `matched`. Comparisons
-	// against your own records can include `score` and other details. `name_match`
-	// is null until a comparison runs.
+	// The name comparison that decided the transfer, or null until one ran. While
+	// the parties are masked, and on the other customer's copy of an INTERNAL
+	// exchange, `transfer_name`, `compared_name`, `matched_names` and
+	// `mismatched_names` are hidden. `score` and `matched` can disagree: `matched`
+	// follows the strictness, `score` is the similarity of the two full names.
 	NameMatch TravelRuleNameMatch `json:"name_match"`
 	DataMatch TravelRuleDataMatch `json:"data_match"`
 
@@ -4055,9 +4010,8 @@ type TravelRuleTransferDetailTimeline struct {
 	At     time.Time `json:"at"`
 	Detail string    `json:"detail"`
 
-	// The name comparison for this timeline entry. When another organization
-	// supplies the name for comparison, only `matched` is returned. Absent on
-	// entries where no names were compared.
+	// The name comparison this entry decided, next to `detail`. Absent on entries
+	// that compared no name.
 	NameMatch TravelRuleNameMatch `json:"name_match"`
 
 	// Present only on the entry of a transition a failed delivery caused:
@@ -4075,18 +4029,19 @@ func (r *TravelRuleTransferDetailTimeline) UnmarshalJSON(data []byte) error {
 	return unmarshalResponse(data, r, &r.JSON)
 }
 
-// TravelRuleNameMatch: `matched` tells you whether the names matched. When
-// another organization supplies the name for comparison, you receive only
-// `matched`. Comparisons against your own records can include `score` and other
-// details. `name_match` is null until a comparison runs.
+// TravelRuleNameMatch: The name comparison that decided the transfer, or null
+// until one ran. While the parties are masked, and on the other customer's copy
+// of an INTERNAL exchange, `transfer_name`, `compared_name`, `matched_names`
+// and `mismatched_names` are hidden. `score` and `matched` can disagree:
+// `matched` follows the strictness, `score` is the similarity of the two full
+// names.
 type TravelRuleNameMatch struct {
-	// Similarity of the two full names on a scale from 0 to 100. An omitted `score`
-	// means no score was shared.
+	// Similarity of the two full names, 0 to 100. 0 when either name is blank.
 	Score int64 `json:"score"`
 
-	// Whether the names matched under the configured rule. Use this value even when
-	// `score` is absent. A transfer can still be `COUNTERPARTY_MISMATCHED_DATA` if
-	// another field differs.
+	// Whether the names satisfy `strictness`. The transfer's outcome follows
+	// `data_match`, which compares every field, so a transfer can be
+	// COUNTERPARTY_MISMATCHED_DATA while this is true.
 	Matched bool `json:"matched"`
 
 	// How `matched` was decided: none (`NONE`), exact_token (`STRICT`),
@@ -4095,9 +4050,9 @@ type TravelRuleNameMatch struct {
 	Method     TravelRuleNameMatchMethod     `json:"method"`
 	Strictness TravelRuleNameMatchStrictness `json:"strictness"`
 
-	// `wallet_holder` identifies a comparison with the holder in your records.
-	// `counterparty_vasp` can appear in sandbox for an answer from the Didit Test
-	// VASP.
+	// wallet_holder: the holder recorded for the wallet. counterparty_vasp: the
+	// name the counterparty answered on the email response page, or the Didit Test
+	// VASP's answer in sandbox.
 	ComparedWith TravelRuleNameMatchComparedWith `json:"compared_with"`
 
 	// The name on the transfer.
@@ -4153,9 +4108,9 @@ const (
 	TravelRuleNameMatchStrictnessFuzzy    TravelRuleNameMatchStrictness = "FUZZY"
 )
 
-// TravelRuleNameMatchComparedWith: `wallet_holder` identifies a comparison with
-// the holder in your records. `counterparty_vasp` can appear in sandbox for an
-// answer from the Didit Test VASP.
+// TravelRuleNameMatchComparedWith: wallet_holder: the holder recorded for the
+// wallet. counterparty_vasp: the name the counterparty answered on the email
+// response page, or the Didit Test VASP's answer in sandbox.
 //
 // TravelRuleNameMatchComparedWith is a string with known values below. The set
 // is open: other values may appear and never cause an error.

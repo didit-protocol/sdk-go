@@ -317,15 +317,12 @@ func (r *PhoneService) RetrieveRiskBulk(ctx context.Context, jobID string, opts 
 // code; `code` wins over `code_length`, and `code_length` wins over
 // `options.code_size`.
 //
-// **Delivery channels.** `options.preferred_channel` selects the channel:
-// `whatsapp`, `sms`, `telegram`, `voice`, `rcs`, `viber` or `zalo`. Leave it
-// out to follow your [`channel_order`](/standalone-apis/phone-settings-update):
-// until you save one, the code goes by WhatsApp first, and to most numbers in
-// Uzbekistan (+998) by Telegram first. When the preferred channel is
-// unavailable for the destination country or number, delivery automatically
-// falls back to SMS - the send still reports `Success`, and the channel
-// actually used is reported by the check response (`phone.verification_method`
-// and the `lifecycle` events).
+// **Delivery channels.** `options.preferred_channel` selects the channel
+// (`whatsapp` by default; `sms`, `telegram`, `voice`, `rcs`, `viber`, and
+// `zalo` are also supported). When the preferred channel is unavailable for the
+// destination country or number, delivery automatically falls back to SMS - the
+// send still reports `Success`, and the channel actually used is reported by
+// the check response (`phone.verification_method` and the `lifecycle` events).
 //
 // **Fixed lines.** A fixed line takes no SMS. When `options.preferred_channel`
 // is `sms` and the number is a fixed line (not a mobile, VoIP, toll-free or
@@ -1725,23 +1722,11 @@ func (r *PhoneVerificationsService) ListAutoPaging(ctx context.Context, params P
 // or jump to `channel`. A successful send keeps the same verification ID and
 // expiry, but the new channel may deliver a different code than the earlier
 // sends; only [a same-window retry](/standalone-apis/phone-verifications-retry)
-// promises the same code. The next channel is the one after the current channel
-// in your application's `channel_order`, then Telegram and voice when the order
-// leaves them out. Until you save an order, that is the default order of the
-// number's country: in Uzbekistan (+998), where most sends start on Telegram
-// ([the exceptions](/standalone-apis/phone-settings-update)), a verification on
-// Telegram moves to WhatsApp, then SMS, then voice; elsewhere WhatsApp moves to
-// SMS, then Telegram, then voice. In both default orders, a verification that
-// starts on WhatsApp moves to SMS next. A verification started with your own
-// `code` does not move: the endpoint returns `409 custom_code_not_resendable`.
-// That is the order of the candidates, not a sequence every verification
-// completes: each move is a send, and a verification has three sends, so the
-// move after the third returns `429 max_sends_reached`. When every channel in
-// the order was tried, the endpoint returns `409 no_next_channel`; a
-// verification that already ended returns `409 already_final`. Only
-// verifications your application started with `POST /v3/phone/send/` can be
-// changed here: a Phone step of a hosted verification session is read-only and
-// returns `404 not_found`.
+// promises the same code. When every channel in the order was tried, the
+// endpoint returns `409 no_next_channel`; a verification that already ended
+// returns `409 already_final`. Only verifications your application started with
+// `POST /v3/phone/send/` can be changed here: a Phone step of a hosted
+// verification session is read-only and returns `404 not_found`.
 //
 //	POST /v3/phone/verifications/{verification_id}/next/
 func (r *PhoneVerificationsService) Next(ctx context.Context, verificationID string, params PhoneVerificationNextRequest, opts ...option.RequestOption) (*PhoneVerificationNextResponse, error) {
@@ -1756,11 +1741,6 @@ func (r *PhoneVerificationsService) Next(ctx context.Context, verificationID str
 //
 // Retrieve one verification and its delivery attempts in order. Each attempt
 // includes the channel, status, network, route, delivery timestamps and price.
-// An attempt's `route` is the route of the first message confirmed delivered,
-// or of the latest message sent until a delivery is confirmed: `Route A` or
-// `Route B` when that message went out on one of the country's first two SMS
-// routes, and `null` when it did not (WhatsApp, Telegram, voice or another SMS)
-// or no route is known.
 //
 //	GET /v3/phone/verifications/{verification_id}/
 func (r *PhoneVerificationsService) Retrieve(ctx context.Context, verificationID string, opts ...option.RequestOption) (*PhoneVerificationDetail, error) {
@@ -2789,11 +2769,8 @@ type PhoneSendCodeParamsOptions struct {
 	// `es`). Invalid formats return `400`.
 	Locale Opt[string] `json:"locale"`
 
-	// Preferred delivery channel. Leave it out to follow your
-	// [`channel_order`](/standalone-apis/phone-settings-update): until you save
-	// one, the code goes by WhatsApp first, and to most numbers in Uzbekistan
-	// (+998) by Telegram first. If the channel is unavailable for the destination
-	// country or number, the message automatically falls back to SMS, and the send
+	// Preferred delivery channel. If the channel is unavailable for the destination
+	// country or number, the message automatically falls back to SMS - the send
 	// still reports `Success`. A new `sms` send to a fixed line is read out in a
 	// call instead only under the conditions in **Fixed lines** in the operation
 	// description: it never applies to a send that repeats or reuses the pending
@@ -2826,17 +2803,14 @@ func (r PhoneSendCodeParamsOptions) MarshalJSON() ([]byte, error) {
 	return marshalParams(r)
 }
 
-// PhoneSendCodeParamsOptionsPreferredChannel: Preferred delivery channel. Leave
-// it out to follow your
-// [`channel_order`](/standalone-apis/phone-settings-update): until you save
-// one, the code goes by WhatsApp first, and to most numbers in Uzbekistan
-// (+998) by Telegram first. If the channel is unavailable for the destination
-// country or number, the message automatically falls back to SMS, and the send
-// still reports `Success`. A new `sms` send to a fixed line is read out in a
-// call instead only under the conditions in **Fixed lines** in the operation
-// description: it never applies to a send that repeats or reuses the pending
-// code, to a destination without voice delivery, when your routing settings do
-// not allow voice, or in a sandbox application.
+// PhoneSendCodeParamsOptionsPreferredChannel: Preferred delivery channel. If
+// the channel is unavailable for the destination country or number, the message
+// automatically falls back to SMS - the send still reports `Success`. A new
+// `sms` send to a fixed line is read out in a call instead only under the
+// conditions in **Fixed lines** in the operation description: it never applies
+// to a send that repeats or reuses the pending code, to a destination without
+// voice delivery, when your routing settings do not allow voice, or in a
+// sandbox application.
 //
 // PhoneSendCodeParamsOptionsPreferredChannel is a string with known values
 // below. The set is open: other values may appear and never cause an error.
@@ -5830,24 +5804,10 @@ type PhoneSettingsVerification struct {
 	// Codes per number per hour.
 	ResendLimit int64 `json:"resend_limit"`
 
-	// The order a send that names no channel follows, and the order [moving to the
-	// next channel](/standalone-apis/phone-verifications-next) walks. Until you
-	// save your own, it is `silent`, `whatsapp`, `sms`, except for numbers in
-	// Uzbekistan (+998), where Telegram goes before WhatsApp: `silent`, `telegram`,
-	// `whatsapp`, `sms`. Uzbekistan keeps `silent`, `whatsapp`, `sms` for a send
-	// with your own `code`, which WhatsApp carries whatever it is, while the send's
-	// code or your saved `code_length` is longer than 8 digits, which Telegram does
-	// not carry, and when your application switched SMS off or closed it there,
-	// because a code Telegram cannot deliver moves to SMS. An order you save, an
-	// empty one included, applies in every country.
+	// The default order.
 	ChannelOrder []PhoneSettingsVerificationChannelOrder `json:"channel_order"`
 
-	// How the SMS route of a code is picked. `conversion` (the default): Didit
-	// picks the route in every country and rests one whose codes are not being
-	// entered. `fixed`: the `route` you set for a country in [the country
-	// settings](/standalone-apis/phone-countries) goes first, and the other route
-	// is used when that one cannot take the code. It never changes the channel,
-	// which `channel_order` decides.
+	// fixed or conversion.
 	Routing PhoneSettingsVerificationRouting `json:"routing"`
 
 	// Voice policy.
@@ -5888,12 +5848,7 @@ const (
 	PhoneSettingsVerificationChannelOrderPasskey  PhoneSettingsVerificationChannelOrder = "passkey"
 )
 
-// PhoneSettingsVerificationRouting: How the SMS route of a code is picked.
-// `conversion` (the default): Didit picks the route in every country and rests
-// one whose codes are not being entered. `fixed`: the `route` you set for a
-// country in [the country settings](/standalone-apis/phone-countries) goes
-// first, and the other route is used when that one cannot take the code. It
-// never changes the channel, which `channel_order` decides.
+// PhoneSettingsVerificationRouting: fixed or conversion.
 //
 // PhoneSettingsVerificationRouting is a string with known values below. The set
 // is open: other values may appear and never cause an error.
@@ -5998,24 +5953,11 @@ type PhoneSettingsUpdateVerification struct {
 	// A new code cancels the previous one.
 	CancelOnResend Opt[bool] `json:"cancel_on_resend"`
 
-	// The order a send that names no channel follows, and the order [moving to the
-	// next channel](/standalone-apis/phone-verifications-next) walks. Until you
-	// save your own, it is `silent`, `whatsapp`, `sms`, except for numbers in
-	// Uzbekistan (+998), where Telegram goes before WhatsApp: `silent`, `telegram`,
-	// `whatsapp`, `sms`. Uzbekistan keeps `silent`, `whatsapp`, `sms` for a send
-	// with your own `code`, which WhatsApp carries whatever it is, while the send's
-	// code or your saved `code_length` is longer than 8 digits, which Telegram does
-	// not carry, and when your application switched SMS off or closed it there,
-	// because a code Telegram cannot deliver moves to SMS. An order you save, an
-	// empty one included, applies in every country.
+	// The default order.
 	ChannelOrder Opt[[]PhoneSettingsUpdateVerificationChannelOrder] `json:"channel_order"`
 
-	// How the SMS route of a code is picked. `conversion` (the default): Didit
-	// picks the route in every country and rests one whose codes are not being
-	// entered. `fixed`: the `route` you set for a country in [the country
-	// settings](/standalone-apis/phone-countries) goes first, and the other route
-	// is used when that one cannot take the code. It never changes the channel,
-	// which `channel_order` decides.
+	// conversion picks the route and channel with the best conversion per country
+	// over 7 days; fixed keeps your order.
 	Routing Opt[PhoneSettingsUpdateVerificationRouting] `json:"routing"`
 
 	// Voice policy.
@@ -6052,12 +5994,9 @@ const (
 	PhoneSettingsUpdateVerificationChannelOrderPasskey  PhoneSettingsUpdateVerificationChannelOrder = "passkey"
 )
 
-// PhoneSettingsUpdateVerificationRouting: How the SMS route of a code is
-// picked. `conversion` (the default): Didit picks the route in every country
-// and rests one whose codes are not being entered. `fixed`: the `route` you set
-// for a country in [the country settings](/standalone-apis/phone-countries)
-// goes first, and the other route is used when that one cannot take the code.
-// It never changes the channel, which `channel_order` decides.
+// PhoneSettingsUpdateVerificationRouting: conversion picks the route and
+// channel with the best conversion per country over 7 days; fixed keeps your
+// order.
 //
 // PhoneSettingsUpdateVerificationRouting is a string with known values below.
 // The set is open: other values may appear and never cause an error.
@@ -6776,18 +6715,7 @@ type PhoneVerificationAttempt struct {
 	// The mobile network it went through.
 	Network string `json:"network"`
 
-	// The SMS route that carried this attempt's code: `Route A` or `Route B`, the
-	// first or second SMS route Didit lists for the country. It is the route you
-	// can fix for a country with `route` on `PATCH /v3/phone/countries/` while your
-	// `verification.routing` setting (`PATCH /v3/phone/settings/`) is `fixed`; a
-	// code goes out on the other route when the fixed one cannot take it. When more
-	// than one message carried the code, the route of the first message confirmed
-	// delivered is returned, on whichever route or channel it went; until a
-	// delivery is confirmed, the route of the latest message sent. `null` when
-	// neither route carried the attempt: WhatsApp, Telegram and voice attempts, an
-	// SMS sent outside these two routes (including the SMS that takes over when
-	// they do not deliver, unless one of them then confirms delivery), and attempts
-	// recorded before routes were reported. `null` never stands for `Route A`.
+	// The route Didit picked.
 	Route string `json:"route"`
 
 	// The reason for a failed attempt, when available. Possible reasons include

@@ -408,19 +408,13 @@ type BusinessDetailItem struct {
 	// Number of sessions in review
 	InReviewCount int64 `json:"in_review_count"`
 
-	// Per-feature status of the business. Currently the only key is `KYB`: the
-	// combined decision of this business's KYB sessions that are not deleted. It is
-	// `Approved` when at least one session is Approved; otherwise `Declined` when
-	// one is Declined; otherwise `In Review` when one is In Review; otherwise
-	// `Resub Requested` when one is Resubmitted; otherwise `Not Finished`
-	// (including when no session remains). The key is absent when the business has
-	// no session and no KYB history. Independent of the business `status` and of
-	// the session counters. Possible values: `Approved`, `Declined`, `In Review`,
-	// `Not Finished`, `Resub Requested`.
+	// Aggregated per-feature status across all of this business's KYB sessions.
+	// Currently the only key is `KYB` (the registry company check status). Possible
+	// values: `Approved`, `Declined`, `In Review`, `Not Finished`, `Resub
+	// Requested`.
 	Features map[string]any `json:"features"`
 
 	// Same data as `features`, as an ordered array of `{feature, status}` objects.
-	// The `KYB` entry, when present, always has the same status as `features.KYB`.
 	FeaturesList []BusinessDetailItemFeaturesList `json:"features_list"`
 
 	// Timestamp of the most recent session
@@ -553,19 +547,13 @@ type BusinessListItem struct {
 	// Number of sessions in review
 	InReviewCount int64 `json:"in_review_count"`
 
-	// Per-feature status of the business. Currently the only key is `KYB`: the
-	// combined decision of this business's KYB sessions that are not deleted. It is
-	// `Approved` when at least one session is Approved; otherwise `Declined` when
-	// one is Declined; otherwise `In Review` when one is In Review; otherwise
-	// `Resub Requested` when one is Resubmitted; otherwise `Not Finished`
-	// (including when no session remains). The key is absent when the business has
-	// no session and no KYB history. Independent of the business `status` and of
-	// the session counters. Possible values: `Approved`, `Declined`, `In Review`,
-	// `Not Finished`, `Resub Requested`.
+	// Aggregated per-feature status across all of this business's KYB sessions.
+	// Currently the only key is `KYB` (the registry company check status). Possible
+	// values: `Approved`, `Declined`, `In Review`, `Not Finished`, `Resub
+	// Requested`.
 	Features map[string]any `json:"features"`
 
 	// Same data as `features`, as an ordered array of `{feature, status}` objects.
-	// The `KYB` entry, when present, always has the same status as `features.KYB`.
 	FeaturesList []BusinessListItemFeaturesList `json:"features_list"`
 
 	// Timestamp of the most recent session

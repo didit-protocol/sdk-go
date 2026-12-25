@@ -34,45 +34,34 @@ type IDVerificationService struct {
 // additionally screened for screen replays, printed copies, and portrait
 // manipulation.
 //
-// Read `id_verification.document_liveness_requested` to see whether the call
-// requested the forgery check.
-//
-// **Decision logic.** `status` is `Declined` when at least one warning resolves
-// to a decline. Otherwise it is `In Review` in the two cases described below: a
-// requested forgery check without a usable score, or a `back_image` that
-// repeats the front. In every other case it is `Approved`. Fraud and
-// hard-failure risks always decline: `DOCUMENT_EXPIRED`, `MINIMUM_AGE_NOT_MET`
-// (only when `minimum_age` is sent), `SCREEN_CAPTURE_DETECTED`,
-// `PRINTED_COPY_DETECTED`, `PORTRAIT_MANIPULATION_DETECTED`,
-// `PUBLIC_DOCUMENT_IMAGE_DETECTED`, `SPECIMEN_DOCUMENT_DETECTED`, plus
-// extraction failures (`NAME_NOT_DETECTED`, `DATE_OF_BIRTH_NOT_DETECTED`,
-// `DOCUMENT_NUMBER_NOT_DETECTED`). (`PORTRAIT_IMAGE_NOT_DETECTED`,
-// `INVALID_DATE`, and `MRZ_NOT_DETECTED` exist in workflow sessions but are
-// never produced by this standalone endpoint. `COULD_NOT_DETECT_DOCUMENT_TYPE`
-// is returned here when the front image does not match a known official
-// document design with high confidence, and declines the request.) Three risk
-// groups are configurable per request via `invalid_mrz_action`,
-// `inconsistent_data_action`, and `expiration_date_not_detected_action`
-// (`DECLINE` or `NO_ACTION`). All other warnings (e.g.
-// `POSSIBLE_DUPLICATED_USER`) are informational and never decline on their own.
-// When `perform_document_liveness=true` (the default) and the forgery check
-// returns no usable score - the provider failed, answered non-200, or answered
-// HTTP 200 with `status="ERR"` - the call returns `200` with `status: "In
-// Review"` and a `DOCUMENT_LIVENESS_NOT_COMPUTED` warning (`log_type:
-// "warning"`) instead of `Approved`: a check that did not run is not evidence
-// that the document is genuine. This escalation is not configurable and never
-// overrides a `Declined`; with `perform_document_liveness=false` the check is
-// skipped and the status follows the remaining warnings as before. When the
-// `back_image` is a second photograph of the front of the same document (the
-// back side was never captured), the call returns `200` with `status: "In
-// Review"` and a `DOCUMENT_SIDES_MISMATCH` warning whose `log_type` is
-// `"warning"` and whose `additional_data` is
-// `{"back_side_repeats_front_capture": true}`, instead of `Approved`. This
-// escalation is not configurable and never overrides a `Declined`. A document
-// that cannot be processed at all returns `400` with `{"error":
-// "COULD_NOT_RECOGNIZE_DOCUMENT"}`; a readable but problematic document returns
-// `200` with `status: "Declined"` - always inspect `id_verification.status` and
-// `id_verification.warnings`, not just the HTTP code.
+// **Decision logic.** `status` is `Approved` unless at least one warning
+// resolves to a decline. Fraud and hard-failure risks always decline:
+// `DOCUMENT_EXPIRED`, `MINIMUM_AGE_NOT_MET` (only when `minimum_age` is sent),
+// `SCREEN_CAPTURE_DETECTED`, `PRINTED_COPY_DETECTED`,
+// `PORTRAIT_MANIPULATION_DETECTED`, `PUBLIC_DOCUMENT_IMAGE_DETECTED`,
+// `SPECIMEN_DOCUMENT_DETECTED`, plus extraction failures (`NAME_NOT_DETECTED`,
+// `DATE_OF_BIRTH_NOT_DETECTED`, `DOCUMENT_NUMBER_NOT_DETECTED`).
+// (`PORTRAIT_IMAGE_NOT_DETECTED`, `INVALID_DATE`, and `MRZ_NOT_DETECTED` exist
+// in workflow sessions but are never produced by this standalone endpoint.
+// `COULD_NOT_DETECT_DOCUMENT_TYPE` is returned here when the front image does
+// not match a known official document design with high confidence, and declines
+// the request.) Three risk groups are configurable per request via
+// `invalid_mrz_action`, `inconsistent_data_action`, and
+// `expiration_date_not_detected_action` (`DECLINE` or `NO_ACTION`). All other
+// warnings (e.g. `POSSIBLE_DUPLICATED_USER`) are informational and never
+// decline on their own. When `perform_document_liveness=true` (the default) and
+// the forgery check returns no usable score - the provider failed, answered
+// non-200, or answered HTTP 200 with `status="ERR"` - the call returns `200`
+// with `status: "In Review"` and a `DOCUMENT_LIVENESS_NOT_COMPUTED` warning
+// (`log_type: "warning"`) instead of `Approved`: a check that did not run is
+// not evidence that the document is genuine. This escalation is not
+// configurable and never overrides a `Declined`; with
+// `perform_document_liveness=false` the check is skipped and the status follows
+// the remaining warnings as before. A document that cannot be processed at all
+// returns `400` with `{"error": "COULD_NOT_RECOGNIZE_DOCUMENT"}`; a readable
+// but problematic document returns `200` with `status: "Declined"` - always
+// inspect `id_verification.status` and `id_verification.warnings`, not just the
+// HTTP code.
 //
 // **Billing.** Each `200` response consumes one ID Verification API credit
 // (covered by eligible credit or available [AWS Marketplace
@@ -82,24 +71,21 @@ type IDVerificationService struct {
 // endpoint returns `403` with the not-enough-credits error before any image
 // processing.
 //
-// **Live session persistence (`save_api_request`, default `true`).** When
-// `true`, the call is persisted as an API-type session: it appears in the
-// Business Console, the returned `request_id` is a real session id you can pass
-// to `GET /v3/session/{sessionId}/decision/`, the cropped document/portrait
-// images are stored and returned as short-lived media URLs
+// **Session persistence (`save_api_request`, default `true`).** When `true`,
+// the call is persisted as an API-type session: it appears in the Business
+// Console, the returned `request_id` is a real session id you can pass to `GET
+// /v3/session/{sessionId}/decision/`, the cropped document/portrait images are
+// stored and returned as short-lived media URLs
 // (`https://<media-host>/ocr/...`), and a `status.updated` webhook is emitted
 // to your configured webhook endpoints. When `false`, nothing is stored,
 // `request_id` is a one-off correlation UUID, and
 // `portrait_image`/`front_image`/`back_image` are returned inline as
 // base64-encoded JPEG strings.
 //
-// **Sandbox.** With `save_api_request` set to `true` (default), use
-// `request_id` in `GET /v3/session/{request_id}/decision/`. Didit sends
-// `status.updated` to configured sandbox endpoints. With `false`, there is no
-// session, decision lookup or webhook. Sandbox API keys skip all processing and
-// billing: after request validation (malformed input still returns `400`), the
-// endpoint returns a static `Approved` mock payload (a fictional "Sandbox User"
-// USA identity card) and no credits are consumed. The mock ignores
+// **Sandbox.** Sandbox API keys skip all processing and billing: after request
+// validation (malformed input still returns `400`), the endpoint returns a
+// static `Approved` mock payload (a fictional "Sandbox User" USA identity
+// card), no session is persisted, and no credits are consumed. The mock ignores
 // `minimum_age`, so the minimum-age check (`MINIMUM_AGE_NOT_MET`) runs only
 // with live API keys.
 //
@@ -125,11 +111,9 @@ type IDVerificationVerifyParams struct {
 	// Front side of the identity document. Allowed extensions: `tiff`, `jpg`,
 	// `jpeg`, `png`, `webp`, `pdf`. Maximum upload size: **10 MB** (larger files
 	// are rejected with `400`). PDFs are rendered to an image before OCR; encrypted
-	// PDFs require `front_image_password`. Static single-frame images up to 80
-	// megapixels are accepted; EXIF orientation is applied and images over ~2 MB
-	// are automatically compressed. Unsupported, corrupt, or multi-frame images
-	// return a field-level `400`. Upload the full, uncropped capture with all four
-	// corners of the document visible. Required.
+	// PDFs require `front_image_password`. Images are automatically compressed to
+	// ~0.5 MB and EXIF orientation is applied. Upload the full, uncropped capture
+	// with all four corners of the document visible. Required.
 	FrontImage File `json:"-" form:"front_image"`
 
 	// Password to decrypt `front_image` when it is an encrypted PDF. Sending an
@@ -139,9 +123,8 @@ type IDVerificationVerifyParams struct {
 	// Back side of the document - send it whenever the document has one (many ID
 	// cards carry the MRZ or a barcode on the back; omitting it simply leaves the
 	// MRZ and back-side fields empty in the response - this endpoint does not raise
-	// a missing-MRZ warning). Same format, size, and static single-frame image
-	// limits as `front_image`. When omitted, `back_image` and back-side fields are
-	// `null` in the response.
+	// a missing-MRZ warning). Same format and size limits as `front_image`. When
+	// omitted, `back_image` and back-side fields are `null` in the response.
 	BackImage Opt[File] `json:"-" form:"back_image"`
 
 	// Password to decrypt `back_image` when it is an encrypted PDF.
@@ -187,18 +170,7 @@ type IDVerificationVerifyParams struct {
 	// What to do when extracted data is internally inconsistent:
 	// `DATA_INCONSISTENT`, `MRZ_AND_DATA_EXTRACTED_FROM_OCR_NOT_SAME` (visual zone
 	// disagrees with the MRZ), or
-	// `DOCUMENT_NAME_DIFFERENT_FROM_OTHER_APPROVED_DOCUMENTS`. It also governs
-	// `DOCUMENT_SIDES_MISMATCH` when its `additional_data` is
-	// `{"front_back_holder_names_differ": true}`, raised when the name printed on
-	// the front shares no word with the name printed on the back, so the two sides
-	// appear to belong to two different people (the check applies to a front and
-	// back sent separately and to one file holding both sides). With the default
-	// `DECLINE` the request is `Declined`; with `NO_ACTION` the warning stays
-	// informational. A `back_image` that is a second photograph of the front
-	// (`additional_data` `{"back_side_repeats_front_capture": true}`) sets `status`
-	// to `In Review`, which this setting does not change and which never overrides
-	// a `Declined`. Any other `DOCUMENT_SIDES_MISMATCH` without the holder-name
-	// evidence is informational on this endpoint.
+	// `DOCUMENT_NAME_DIFFERENT_FROM_OTHER_APPROVED_DOCUMENTS`.
 	InconsistentDataAction Opt[IDVerificationVerifyParamsInconsistentDataAction] `json:"inconsistent_data_action"`
 
 	// What to do when a critical printed field was physically covered on the
@@ -241,22 +213,6 @@ type IDVerificationVerifyParams struct {
 	// JSON-encoded string field (e.g. `metadata={"flow":"onboarding"}`) - it is
 	// parsed into an object.
 	Metadata Opt[map[string]any] `json:"metadata"`
-
-	// Optional. The processing basis of this request, recorded on the saved
-	// session. Unknown keys return `400`. How long the biometric data is kept is
-	// set by the application's retention settings and by the statutory limit of a
-	// covered state, never by the request. Recorded only when
-	// `save_api_request=true`, because that is when the request is saved as a
-	// session. In multipart requests, send it as a JSON-encoded string field.
-	Processing Opt[IDVerificationVerifyParamsProcessing] `json:"processing"`
-
-	// Optional. Explicit biometric consent you already collected from the person,
-	// recorded on the saved session as `status: "given"` with trigger
-	// `customer_collected`. See [Biometric
-	// consent](/getting-started/biometric-consent). Recorded only when
-	// `save_api_request=true`, because that is when the request is saved as a
-	// session. In multipart requests, send it as a JSON-encoded string field.
-	BiometricConsent Opt[IDVerificationVerifyParamsBiometricConsent] `json:"biometric_consent"`
 }
 
 // MarshalJSON encodes the fields that are set.
@@ -299,18 +255,7 @@ const (
 // IDVerificationVerifyParamsInconsistentDataAction: What to do when extracted
 // data is internally inconsistent: `DATA_INCONSISTENT`,
 // `MRZ_AND_DATA_EXTRACTED_FROM_OCR_NOT_SAME` (visual zone disagrees with the
-// MRZ), or `DOCUMENT_NAME_DIFFERENT_FROM_OTHER_APPROVED_DOCUMENTS`. It also
-// governs `DOCUMENT_SIDES_MISMATCH` when its `additional_data` is
-// `{"front_back_holder_names_differ": true}`, raised when the name printed on
-// the front shares no word with the name printed on the back, so the two sides
-// appear to belong to two different people (the check applies to a front and
-// back sent separately and to one file holding both sides). With the default
-// `DECLINE` the request is `Declined`; with `NO_ACTION` the warning stays
-// informational. A `back_image` that is a second photograph of the front
-// (`additional_data` `{"back_side_repeats_front_capture": true}`) sets `status`
-// to `In Review`, which this setting does not change and which never overrides
-// a `Declined`. Any other `DOCUMENT_SIDES_MISMATCH` without the holder-name
-// evidence is informational on this endpoint.
+// MRZ), or `DOCUMENT_NAME_DIFFERENT_FROM_OTHER_APPROVED_DOCUMENTS`.
 //
 // IDVerificationVerifyParamsInconsistentDataAction is a string with known
 // values below. The set is open: other values may appear and never cause an
@@ -377,51 +322,6 @@ const (
 	IDVerificationVerifyParamsPreferredCharactersNonLatin IDVerificationVerifyParamsPreferredCharacters = "non_latin"
 )
 
-// IDVerificationVerifyParamsProcessing: Optional. The processing basis of this
-// request, recorded on the saved session. Unknown keys return `400`. How long
-// the biometric data is kept is set by the application's retention settings and
-// by the statutory limit of a covered state, never by the request. Recorded
-// only when `save_api_request=true`, because that is when the request is saved
-// as a session. In multipart requests, send it as a JSON-encoded string field.
-type IDVerificationVerifyParamsProcessing struct {
-	// Why the biometric data is processed (free text, for example `authentication`
-	// or `fraud_prevention`).
-	Purposes Opt[[]string] `json:"purposes"`
-
-	// Where the person is: ISO 3166-2 subdivision codes (`US-IL`, `ES-M`) or US
-	// state codes (`IL`). Every covered state in the list is recorded, so
-	// `["US-NY", "US-IL"]` puts the person under the Illinois limit too. A
-	// subdivision of another country never matches the US state with the same
-	// letters (`MX-CO` is not Colorado).
-	Jurisdictions Opt[[]string] `json:"jurisdictions"`
-}
-
-// MarshalJSON encodes the fields that are set.
-func (r IDVerificationVerifyParamsProcessing) MarshalJSON() ([]byte, error) {
-	return marshalParams(r)
-}
-
-// IDVerificationVerifyParamsBiometricConsent: Optional. Explicit biometric
-// consent you already collected from the person, recorded on the saved session
-// as `status: "given"` with trigger `customer_collected`. See [Biometric
-// consent](/getting-started/biometric-consent). Recorded only when
-// `save_api_request=true`, because that is when the request is saved as a
-// session. In multipart requests, send it as a JSON-encoded string field.
-type IDVerificationVerifyParamsBiometricConsent struct {
-	// When the person gave explicit biometric consent (ISO 8601). Cannot be in the
-	// future. Required.
-	GivenAt time.Time `json:"given_at"`
-
-	// Version id of the consent text the person accepted, in your own records.
-	// Required.
-	TextVersion string `json:"text_version"`
-}
-
-// MarshalJSON encodes the fields that are set.
-func (r IDVerificationVerifyParamsBiometricConsent) MarshalJSON() ([]byte, error) {
-	return marshalParams(r)
-}
-
 // IDVerificationVerifyResponse is a response object.
 type IDVerificationVerifyResponse struct {
 	// Persisted session id when `save_api_request=true` (usable with `GET
@@ -450,11 +350,11 @@ func (r *IDVerificationVerifyResponse) UnmarshalJSON(data []byte) error {
 
 // IDVerificationVerifyResponseIDVerification is a response object.
 type IDVerificationVerifyResponseIDVerification struct {
-	// `Declined` when a warning resolves to a decline, whatever else was found.
-	// Otherwise `In Review` when the requested document-liveness check produced no
-	// usable result (`DOCUMENT_LIVENESS_NOT_COMPUTED`), or when the `back_image`
-	// repeats the front of the document (`DOCUMENT_SIDES_MISMATCH` with `log_type:
-	// "warning"`). Otherwise `Approved`. The `warnings` list explains why.
+	// `Approved` when no warning resolves to a decline and the requested
+	// document-liveness check produced a usable result; `In Review` when that
+	// requested check produced no usable result (`DOCUMENT_LIVENESS_NOT_COMPUTED`);
+	// `Declined` when a warning resolves to a decline - the `warnings` list
+	// explains why.
 	Status IDVerificationVerifyResponseIDVerificationStatus `json:"status"`
 
 	// Detected document type display name: `Identity Card`, `Passport`, `Driver's
@@ -464,14 +364,7 @@ type IDVerificationVerifyResponseIDVerification struct {
 
 	// Finer-grained subtype when available (e.g. `ID_CARD_GENERIC`, `EPASSPORT`).
 	DocumentSubtype string `json:"document_subtype"`
-
-	// Document number. A Vietnamese identity card (2021 and 2024 designs) prints
-	// one twelve-digit number. This endpoint returns those twelve digits when they
-	// are read from the card's front print, their last nine digits equal the MRZ's
-	// document-number field and, when the MRZ's verified optional data holds a
-	// whole number, they equal it. Otherwise, when the MRZ document number was
-	// extracted, it returns the MRZ's nine digits.
-	DocumentNumber string `json:"document_number"`
+	DocumentNumber  string `json:"document_number"`
 
 	// Secondary personal/national number printed on some documents.
 	PersonalNumber string `json:"personal_number"`
@@ -541,14 +434,7 @@ type IDVerificationVerifyResponseIDVerification struct {
 
 	// Document-specific extras that have no dedicated column (e.g.
 	// `first_surname`/`second_surname` on Spanish IDs, license classes on driving
-	// licenses). Documents that print the holder's parents add
-	// `father_name`/`mother_name` when each parent is labelled,
-	// `parent_1_name`/`parent_2_name` when they are not, or `parents_names` when
-	// they were read as a single text, plus the matching `*_document_number` when
-	// it is printed, and
-	// `legal_representative_name`/`legal_representative_document_number` for a
-	// minor's legal representative. A key is absent when the document does not
-	// print it.
+	// licenses).
 	ExtraFields map[string]any `json:"extra_fields"`
 
 	// Parsed machine-readable zone. An **empty object** (`{}`) when the document
@@ -561,19 +447,14 @@ type IDVerificationVerifyResponseIDVerification struct {
 	ParsedAddress IDVerificationVerifyResponseIDVerificationParsedAddress `json:"parsed_address"`
 
 	// Empty on a clean approval. Every entry explains one detected risk; entries
-	// with `log_type: "error"` set `status` to `Declined`. Without one, an entry
-	// with `log_type: "warning"` sets it to `In Review`:
-	// `DOCUMENT_LIVENESS_NOT_COMPUTED`, or `DOCUMENT_SIDES_MISMATCH` when the
-	// `back_image` repeats the front.
+	// with `log_type: "error"` set `status` to `Declined`, and
+	// `DOCUMENT_LIVENESS_NOT_COMPUTED` (`log_type: "warning"`) sets it to `In
+	// Review`.
 	Warnings []IDVerificationVerifyResponseIDVerificationWarnings `json:"warnings"`
 
 	// Barcodes decoded from the document (PDF417, QR, …). Empty when the document
 	// has none or none could be read.
 	Barcodes []IDVerificationVerifyResponseIDVerificationBarcodes `json:"barcodes"`
-
-	// Effective value of `perform_document_liveness` (default `true`). A value of
-	// `false` means the caller disabled the forgery check.
-	DocumentLivenessRequested bool `json:"document_liveness_requested"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
@@ -585,12 +466,11 @@ func (r *IDVerificationVerifyResponseIDVerification) UnmarshalJSON(data []byte) 
 	return unmarshalResponse(data, r, &r.JSON)
 }
 
-// IDVerificationVerifyResponseIDVerificationStatus: `Declined` when a warning
-// resolves to a decline, whatever else was found. Otherwise `In Review` when
-// the requested document-liveness check produced no usable result
-// (`DOCUMENT_LIVENESS_NOT_COMPUTED`), or when the `back_image` repeats the
-// front of the document (`DOCUMENT_SIDES_MISMATCH` with `log_type: "warning"`).
-// Otherwise `Approved`. The `warnings` list explains why.
+// IDVerificationVerifyResponseIDVerificationStatus: `Approved` when no warning
+// resolves to a decline and the requested document-liveness check produced a
+// usable result; `In Review` when that requested check produced no usable
+// result (`DOCUMENT_LIVENESS_NOT_COMPUTED`); `Declined` when a warning resolves
+// to a decline - the `warnings` list explains why.
 //
 // IDVerificationVerifyResponseIDVerificationStatus is a string with known
 // values below. The set is open: other values may appear and never cause an
@@ -808,18 +688,13 @@ type IDVerificationVerifyResponseIDVerificationWarnings struct {
 	// / `MRZ_VALIDATION_FAILED` (`invalid_mrz_action`), `DATA_INCONSISTENT` /
 	// `MRZ_AND_DATA_EXTRACTED_FROM_OCR_NOT_SAME` /
 	// `DOCUMENT_NAME_DIFFERENT_FROM_OTHER_APPROVED_DOCUMENTS`
-	// (`inconsistent_data_action`), `DOCUMENT_SIDES_MISMATCH` when its
-	// `additional_data` is `{"front_back_holder_names_differ": true}`
 	// (`inconsistent_data_action`), `EXPIRATION_DATE_NOT_DETECTED`
 	// (`expiration_date_not_detected_action`). Other risks (e.g.
 	// `POSSIBLE_DUPLICATED_USER`) are informational. `SELFIE_MATCH_NOT_COMPUTED` is
 	// never raised on this endpoint, which has no front camera image.
 	// `DOCUMENT_LIVENESS_NOT_COMPUTED` is raised when
 	// `perform_document_liveness=true` but the forgery check returned no usable
-	// score; it sets `status` to `In Review`. Apart from that holder-name evidence,
-	// `DOCUMENT_SIDES_MISMATCH` is informational when the two images do not belong
-	// to the same document. When the `back_image` is a second photograph of the
-	// front, it sets `status` to `In Review`. `COULD_NOT_DETECT_DOCUMENT_TYPE` is
+	// score; it sets `status` to `In Review`. `COULD_NOT_DETECT_DOCUMENT_TYPE` is
 	// also returned when the front of the document does not match a known official
 	// document design with high confidence, for example an edited or
 	// computer-generated document, or a design that is not supported yet.
@@ -831,22 +706,14 @@ type IDVerificationVerifyResponseIDVerificationWarnings struct {
 	// Feature that raised the warning. Always `ID_VERIFICATION` on this endpoint.
 	Feature IDVerificationVerifyResponseIDVerificationWarningsFeature `json:"feature"`
 
-	// Extra context for some risks; `null` for most. `DOCUMENT_SIDES_MISMATCH`
-	// carries `{"front_back_holder_names_differ": true}` when the names printed on
-	// the two sides share no word; that evidence never contains either name.
-	// `DATA_INCONSISTENT` carries `mismatched_fields` (the field names) and what
-	// each side printed under `front` and `back`. `POSSIBLE_DUPLICATED_USER`
-	// carries `{duplicated_session_id, duplicated_session_number, api_service}`,
-	// the one duplicate session named: a session that was `Approved` when the check
-	// ran if there is one, otherwise the most recent. Reports saved before this
-	// change (December 2026) always name the most recent.
+	// Extra context for some risks (e.g. `POSSIBLE_DUPLICATED_USER` includes
+	// `duplicated_session_id`); `null` for most.
 	AdditionalData map[string]any `json:"additional_data"`
 
-	// Severity. `error` warnings drive `status` to `Declined`; without one,
-	// `warning` drives `status` to `In Review` (`DOCUMENT_LIVENESS_NOT_COMPUTED`,
-	// when the requested forgery check produced no usable score, and
-	// `DOCUMENT_SIDES_MISMATCH`, when the `back_image` repeats the front);
-	// `information` entries are advisory and never change the status.
+	// Severity. `error` warnings drive `status` to `Declined`; `warning` (only
+	// `DOCUMENT_LIVENESS_NOT_COMPUTED`, when the requested forgery check produced
+	// no usable score) drives `status` to `In Review`; `information` entries are
+	// advisory and never change the status.
 	LogType IDVerificationVerifyResponseIDVerificationWarningsLogType `json:"log_type"`
 
 	// Human-readable one-line summary of the risk.
@@ -879,11 +746,10 @@ const (
 )
 
 // IDVerificationVerifyResponseIDVerificationWarningsLogType: Severity. `error`
-// warnings drive `status` to `Declined`; without one, `warning` drives `status`
-// to `In Review` (`DOCUMENT_LIVENESS_NOT_COMPUTED`, when the requested forgery
-// check produced no usable score, and `DOCUMENT_SIDES_MISMATCH`, when the
-// `back_image` repeats the front); `information` entries are advisory and never
-// change the status.
+// warnings drive `status` to `Declined`; `warning` (only
+// `DOCUMENT_LIVENESS_NOT_COMPUTED`, when the requested forgery check produced
+// no usable score) drives `status` to `In Review`; `information` entries are
+// advisory and never change the status.
 //
 // IDVerificationVerifyResponseIDVerificationWarningsLogType is a string with
 // known values below. The set is open: other values may appear and never cause
@@ -907,6 +773,9 @@ type IDVerificationVerifyResponseIDVerificationBarcodes struct {
 
 	// Decoded payload.
 	Data string `json:"data"`
+
+	// Raw (undecoded) payload, when different.
+	DataRaw string `json:"data_raw"`
 
 	// `front` or `back`.
 	Side string `json:"side"`

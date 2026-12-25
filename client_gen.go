@@ -51,7 +51,6 @@ type Client struct {
 	Reports             *ReportsService
 	Sandbox             *SandboxService
 	Sessions            *SessionsService
-	Signatures          *SignaturesService
 	Transactions        *TransactionsService
 	TravelRule          *TravelRuleService
 	Users               *UsersService
@@ -151,7 +150,6 @@ func (c *Client) init() {
 	c.Sessions.Reviews = &SessionsReviewsService{client: c}
 	c.Sessions.Signatures = &SessionsSignaturesService{client: c}
 	c.Sessions.Webhooks = &SessionsWebhooksService{client: c}
-	c.Signatures = &SignaturesService{client: c}
 	c.Transactions = &TransactionsService{client: c}
 	c.Transactions.Notes = &TransactionsNotesService{client: c}
 	c.Transactions.Rules = &TransactionsRulesService{client: c}

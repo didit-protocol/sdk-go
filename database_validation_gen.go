@@ -55,72 +55,55 @@ type DatabaseValidationService struct {
 // technical selfie problem (retake), unlike the definitive
 // `BIOMETRIC_NO_MATCH`. The overall `match_type` aggregates the services that
 // compared fields (any full → `full_match`, else any partial → `partial_match`,
-// else `no_match`), except that a rejected fingerprint or selfie, a fraud-list
-// hit, a `DECEASED` answer from Brazil's CPF and name check and a deceased flag
-// without compared fields override it whatever another service returned (when
-// the others add up to `partial_match`, that warning is still raised and the
-// stricter action applies). `status` is the decision: the results raise
-// warnings, and `no_match_action`/`partial_match_action` decide what each
-// warning does (see `match_type` and `status` in the response).
-// `validation_type` is derived: `two_by_two` when two or more distinct services
-// produced a full match (on the identification number, on full name + date of
-// birth together, or on the address without contradictions), else `one_by_one`.
-// A screening is not identity evidence: `match_type`, `validation_type` (which
-// can also be `not_enabled`) and `match_score` count `mex_sat_taxpayer_lists`
-// only when it is the only service named, as those response fields describe.
+// else `no_match`), except that a rejected fingerprint, a fraud-list hit and a
+// deceased flag without compared fields override it whatever another service
+// returned; a rejected selfie makes only its own service `no_match`. `status`
+// is the decision: the results raise warnings, and
+// `no_match_action`/`partial_match_action` decide what each warning does (see
+// `match_type` and `status` in the response). `validation_type` is derived:
+// `two_by_two` when two or more distinct services produced a full match (on the
+// identification number, on full name + date of birth together, or on the
+// address without contradictions), else `one_by_one`. A screening is not
+// identity evidence: `match_type`, `validation_type` (which can also be
+// `not_enabled`) and `match_score` count `mex_sat_taxpayer_lists` only when it
+// is the only service named, as those response fields describe.
 //
 // **Persistence.** `save_api_request` defaults to **true**: the result is
 // stored as a session (`request_id` works with `GET
 // /v3/session/{sessionId}/decision/`), appears in the console, and fires a
-// `status.updated` webhook. It also controls the `validations` shape of a live
-// application's answer: per-service objects when saved, a merged `{field:
-// match}` map when not. A sandbox application always gets the merged map. A
+// `status.updated` webhook. It also controls the `validations` shape -
+// per-service objects when saved, a merged `{field: match}` map when not (a
 // request that names `mex_sat_taxpayer_lists` gets the per-service objects
-// either way, live or sandbox.
+// either way).
 //
 // **Billing.** Per-service: each service that returns a billable result is
 // charged its own catalog price. Failed or skipped services are not billed, and
-// requests rejected with `400` cost nothing. That includes a service whose
-// first source does not hold everyone, finds no match and hands the check to a
-// second source that then does not answer: the service ends
-// `REGISTRY_UNAVAILABLE` and the first source's no-match is not billed. Before
-// a live call, Didit checks whether eligible credit or available [AWS
-// Marketplace funding](/console/billing#pay-through-aws-marketplace) covers the
-// total admission price for the selected services (see `403`).
+// requests rejected with `400` cost nothing. Before a live call, Didit checks
+// whether eligible credit or available [AWS Marketplace
+// funding](/console/billing#pay-through-aws-marketplace) covers the total
+// admission price for the selected services (see `403`).
 //
 // **Failures.** When no selected service returned a result, `validation_errors`
 // lists every error, and the response is HTTP `400` when every one of them is
-// `provider_rejected_input`, `invalid_screened_data` or
-// `secondary_check_requires_input` and HTTP `502` when any other error is among
-// them. After a `400`, correct the input before trying again.
-// `secondary_check_requires_input` means a source searched without confirming
-// the person and the service's secondary check needs fields the request did not
-// include, listed in the error's `missing_required_fields`. Send them and try
-// again; such a check is not billed. No service returns it at present: a
-// service that needs an address asks for it before the lookup. When every
-// attempt was refused and at least one source answered but rejected the values
-// it was sent (`provider_invalid_input`, `provider_validation_error`), correct
-// the input: retrying the same values cannot succeed. When a source did not
-// answer (`empty_provider_response`, `retryable: true`), try again later.
-// Nothing is billed (a session is still recorded with status `In Review` when
-// `save_api_request=true`). When only some services fail, the `200` response
-// leaves them out of `services_used`, and `database_validation.errors` carries
-// reasons for some of them (a source that returned nothing, refused to run the
-// query, or rejected the values it was sent) but is not a complete list:
-// compare the services you requested with `services_used` to find every one
-// that returned no result.
+// `provider_rejected_input` or `invalid_screened_data` and HTTP `502` when any
+// other error is among them. After a `400`, correct the input before trying
+// again. When every attempt was refused and at least one source answered but
+// rejected the values it was sent (`provider_invalid_input`,
+// `provider_validation_error`), correct the input: retrying the same values
+// cannot succeed. When a source did not answer (`empty_provider_response`,
+// `retryable: true`), try again later. Nothing is billed (a session is still
+// recorded with status `In Review` when `save_api_request=true`). When only
+// some services fail, the `200` response leaves them out of `services_used`,
+// and `database_validation.errors` carries reasons for some of them (a source
+// that returned nothing, refused to run the query, or rejected the values it
+// was sent) but is not a complete list: compare the services you requested with
+// `services_used` to find every one that returned no result.
 //
-// **Sandbox.** With `save_api_request` set to `true` (default), use
-// `request_id` in `GET /v3/session/{request_id}/decision/`. Didit sends
-// `status.updated` to configured sandbox endpoints. With `false`, there is no
-// session, decision lookup or webhook. Keys from sandbox applications skip the
-// registry calls and billing and return a static `full_match` response - the
-// sandbox payload always includes `services_used` and `match_score: 100`
-// regardless of how `services` was sent, and its `validations` is the merged
-// field map whatever `save_api_request` says (a request that names
-// `mex_sat_taxpayer_lists` gets the per-service array, as live does), so don't
-// validate the live extended-shape gating, the per-service `validations` array
-// or the 0.0-1.0 `match_score` fraction against sandbox responses.
+// **Sandbox.** Keys from sandbox applications skip the registry calls and
+// billing and return a static `full_match` response - the sandbox payload
+// always includes `services_used` and `match_score: 100` regardless of how
+// `services` was sent, so don't validate the live extended-shape gating or the
+// 0.0-1.0 `match_score` fraction against sandbox responses.
 //
 // Send the request as `application/json`, or as `multipart/form-data` when
 // uploading a `selfie`.
@@ -153,19 +136,6 @@ type DatabaseValidationValidateParams struct {
 	// Discover available services per country via `GET
 	// /v1/organization/database-validation-countries/` (a catalog endpoint not
 	// documented in this spec) or the Business Console workflow editor.
-	// `bra_cpf_name_check` is the current id of Brazil's CPF and name check,
-	// formerly `bra_death_check`. `bra_death_check` keeps working for existing
-	// integrations, and an answer names the id that was sent: in `services_used`,
-	// and in each `validations` entry of a saved live request (`save_api_request:
-	// true`, the default), whose webhook names it too. A request sent with
-	// `save_api_request: false`, and a request from a sandbox application, returns
-	// `validations` as one map of the compared fields, which names no service (a
-	// request that names `mex_sat_taxpayer_lists` gets the per-service array either
-	// way); a request sent with `save_api_request: false` sends no webhook. Sending
-	// both ids in one request returns `400` with this `services` validation error,
-	// before any check runs: `{"services": ["'bra_death_check' is the former id of
-	// 'bra_cpf_name_check': both run the same check, so select only one of
-	// them."]}`.
 	Services Opt[[]string] `json:"services"`
 
 	// DEPRECATED. Accepted for backward compatibility but ignored - the response
@@ -265,11 +235,8 @@ type DatabaseValidationValidateParams struct {
 	// St","street_2":"Apt
 	// 4B","city":"Springfield","region":"IL","postal_code":"62701","country":"US"}`;
 	// a complete single-line string is still accepted. Required by
-	// address-verification services (for example, `idn_residential_identity_card`
-	// needs the street address and the postal code). A request without an address
-	// returns `400` with `fields_required_by`; when a service defines address
-	// requirements, missing parts return `400` with `address_fields_required_by`.
-	// Both are refused before any lookup and are not billed.
+	// address-verification services; when a service defines address requirements,
+	// missing parts return `400` with `address_fields_required_by`.
 	Address Opt[any] `json:"address"`
 
 	// Street address including street number and type. If omitted, derived from
@@ -491,13 +458,10 @@ type DatabaseValidationValidateParams struct {
 	// number but returned a different name), `NO_ACTION` sends it to review
 	// instead; otherwise `NO_ACTION` records the warning without changing the
 	// status. A name so different that the aggregate `match_type` is `no_match`
-	// raises the no-match warning instead, which follows `no_match_action`. When
-	// the services' own comparisons matched and another result floors the aggregate
-	// to `no_match` (a rejected fingerprint or selfie, a deceased holder), the name
-	// mismatch keeps its partial-match warning: both warnings are raised and the
-	// stricter action applies. The final status still follows every other warning
-	// in the response (an inconclusive or unavailable service can send it to `In
-	// Review`). `DECLINE` still declines.
+	// raises the no-match warning instead, which follows `no_match_action`. The
+	// final status still follows every other warning in the response (an
+	// inconclusive or unavailable service can send it to `In Review`). `DECLINE`
+	// still declines.
 	PartialMatchAction Opt[DatabaseValidationValidateParamsPartialMatchAction] `json:"partial_match_action"`
 
 	// What a `no_match` does to `database_validation.status`. Defaults to
@@ -505,11 +469,10 @@ type DatabaseValidationValidateParams struct {
 	NoMatchAction Opt[DatabaseValidationValidateParamsNoMatchAction] `json:"no_match_action"`
 
 	// Persist the validation as a session (console visibility, decision endpoint,
-	// `status.updated` webhook). Also changes the `validations` response shape of a
-	// live application: per-service objects when `true` (default), a merged field
-	// map when `false`. A sandbox application always gets the merged map. A request
-	// that names `mex_sat_taxpayer_lists` gets the per-service objects either way,
-	// live or sandbox.
+	// `status.updated` webhook). Also changes the `validations` response shape:
+	// per-service objects when `true` (default), a merged field map when `false` (a
+	// request that names `mex_sat_taxpayer_lists` gets the per-service objects
+	// either way).
 	SaveAPIRequest Opt[bool] `json:"save_api_request"`
 
 	// Your identifier for the validated user; echoed back and stored with the
@@ -579,13 +542,9 @@ const (
 // a different name), `NO_ACTION` sends it to review instead; otherwise
 // `NO_ACTION` records the warning without changing the status. A name so
 // different that the aggregate `match_type` is `no_match` raises the no-match
-// warning instead, which follows `no_match_action`. When the services' own
-// comparisons matched and another result floors the aggregate to `no_match` (a
-// rejected fingerprint or selfie, a deceased holder), the name mismatch keeps
-// its partial-match warning: both warnings are raised and the stricter action
-// applies. The final status still follows every other warning in the response
-// (an inconclusive or unavailable service can send it to `In Review`).
-// `DECLINE` still declines.
+// warning instead, which follows `no_match_action`. The final status still
+// follows every other warning in the response (an inconclusive or unavailable
+// service can send it to `In Review`). `DECLINE` still declines.
 //
 // DatabaseValidationValidateParamsPartialMatchAction is a string with known
 // values below. The set is open: other values may appear and never cause an
@@ -655,19 +614,13 @@ type DatabaseValidationValidateResponseDatabaseValidation struct {
 	// for example) is inconclusive while another service matched - or when the
 	// partial-match warning carries a name mismatch from a registry that returns
 	// the holder's own name (`per_dni` or `bra_cpf` confirmed the identification
-	// number but returned a different name; when the name is so different that the
-	// aggregate `match_type` is `no_match`, the no-match warning and
-	// `no_match_action` apply instead, unless only a rejected fingerprint or
-	// selfie, or a deceased holder, made it `no_match`: then both warnings are
-	// raised and the stricter action applies). A service whose first source found
-	// no match and whose second source then did not answer is such a check: it ends
-	// `REGISTRY_UNAVAILABLE`, raises no no-match warning and is not declined by
-	// `no_match_action`, so as the only selected service it puts the request `In
-	// Review`. `Approved` otherwise, including a request in which no service
-	// compared a field and no warning applies (an outcome-only screening with no
-	// hit) and a lone `DOCUMENT_NOT_FOUND` sent with `no_match_action: NO_ACTION`.
-	// A request that selected several services can be `Approved` on one service's
-	// match while another was unavailable, so check `warnings`, `errors` and each
+	// number but returned a different name; when the aggregate `match_type` is
+	// `no_match`, the no-match warning and `no_match_action` apply instead).
+	// `Approved` otherwise, including a request in which no service compared a
+	// field and no warning applies (an outcome-only screening with no hit) and a
+	// lone `DOCUMENT_NOT_FOUND` sent with `no_match_action: NO_ACTION`. A request
+	// that selected several services can be `Approved` on one service's match while
+	// another was unavailable, so check `warnings`, `errors` and each
 	// `outcome_code` too.
 	Status DatabaseValidationValidateResponseDatabaseValidationStatus `json:"status"`
 
@@ -690,70 +643,44 @@ type DatabaseValidationValidateResponseDatabaseValidation struct {
 
 	// Overall comparison result across the services that compared fields: any
 	// `full_match` → `full_match`; else any `partial_match` → `partial_match`; else
-	// `no_match`. Four results override the aggregate whatever another service
-	// returned: a rejected fingerprint or selfie comparison (`BIOMETRIC_NO_MATCH`,
-	// or `validation.biometric: no_match`) floors it to `no_match`, a fraud-list
-	// hit from the South Africa fraud screening floors it to `partial_match`, a
-	// `DECEASED` answer from Brazil's CPF and name check (`bra_cpf_name_check`,
-	// formerly `bra_death_check`) floors it to `no_match` however well the
-	// submitted data matches the record, and a deceased flag that carries no
-	// compared fields floors it to `no_match` (any other `DECEASED` answer that
-	// does compare fields keeps its own comparison, and a deceased flag alone
-	// leaves `match_type` `null`). An override adds its result and removes no
-	// warning the request would otherwise have raised: when the other services'
-	// comparisons add up to `partial_match` (added up as `match_type` is, so a
-	// service that matched in full still outvotes another's partial match), the
-	// partial-match warning is raised beside the no-match one and the stricter of
-	// `partial_match_action` and `no_match_action` applies. A selfie that could not
-	// be used (`BIOMETRIC_IMAGE_UNUSABLE`) is not a rejection and overrides
-	// nothing. A service that compared nothing (an `INCONCLUSIVE` answer, an
+	// `no_match`. Three results override the aggregate whatever another service
+	// returned: a rejected fingerprint comparison floors it to `no_match`, a
+	// fraud-list hit from the South Africa fraud screening floors it to
+	// `partial_match`, and a deceased flag that carries no compared fields floors
+	// it to `no_match` (a `DECEASED` answer that does compare fields, such as
+	// Brazil's death check, keeps its own comparison, and a deceased flag alone
+	// leaves `match_type` `null`). A rejected selfie (`validation.biometric:
+	// no_match`) is a per-service rule: it makes that service's comparison
+	// `no_match`, and another service's full match can still make the request
+	// `full_match`. A service that compared nothing (an `INCONCLUSIVE` answer, an
 	// outcome-only screening) does not contribute, so `match_type` can be `null`,
 	// or report another service's match while the inconclusive service still sends
-	// the request to review. A service that ends `REGISTRY_UNAVAILABLE` does not
-	// contribute either, including one whose first source found no match before its
-	// second source failed to answer: that no-match is not counted, so with that
-	// service alone `match_type` is `null`, not `no_match`.
-	// `mex_sat_taxpayer_lists`, a screening, counts only when it is the only
-	// service named. It is a comparison, not the decision: read `status`.
+	// the request to review. `mex_sat_taxpayer_lists`, a screening, counts only
+	// when it is the only service named. It is a comparison, not the decision: read
+	// `status`.
 	MatchType DatabaseValidationValidateResponseDatabaseValidationMatchType `json:"match_type"`
 
-	// Shape depends on `save_api_request`. **`true` (default), from a live
-	// application:** an array of per-service objects (`service_id`, `service_name`,
-	// `validation`, `outcome_code`, `outcome_detail`, `source_data`). **`false`,
-	// and every request from a sandbox application:** a single flat object merging
-	// the field-level results of all services (`{"full_name": "full_match", ...}`),
-	// except for a request that names `mex_sat_taxpayer_lists`, which gets the
-	// per-service array either way. For Costa Rica (`cri_cedula`), a DIMEX or a
-	// cédula the electoral roll does not hold is looked up in the national taxpayer
-	// registry. When it holds the number, `source_data` carries the holder's
-	// `full_name` from the registry and `identification_number`, the identifier
-	// used for the lookup (no separate `first_name` or `last_name`). When neither
-	// register holds it, the service ends `INCONCLUSIVE` with empty `source_data`:
-	// the check goes to review and is not billed. It can also end
-	// `INVALID_DOCUMENT_FORMAT` (the registry rejected the number) or
-	// `REGISTRY_UNAVAILABLE` (no answer, not billed).
+	// Shape depends on `save_api_request`. **`true` (default):** an array of
+	// per-service objects (`service_id`, `service_name`, `validation`,
+	// `outcome_code`, `outcome_detail`, `source_data`). **`false`:** a single flat
+	// object merging the field-level results of all services (`{"full_name":
+	// "full_match", ...}`), except for a request that names
+	// `mex_sat_taxpayer_lists`, which gets the per-service array either way. For
+	// Costa Rica (`cri_cedula`), a DIMEX or a cédula the electoral roll does not
+	// hold is looked up in the national taxpayer registry. When it holds the
+	// number, `source_data` carries the holder's `full_name` from the registry and
+	// `identification_number`, the identifier used for the lookup (no separate
+	// `first_name` or `last_name`). When neither register holds it, the service
+	// ends `INCONCLUSIVE` with empty `source_data`: the check goes to review and is
+	// not billed. It can also end `INVALID_DOCUMENT_FORMAT` (the registry rejected
+	// the number) or `REGISTRY_UNAVAILABLE` (no answer, not billed).
 	Validations any `json:"validations"`
 
 	// `DATABASE_VALIDATION_NO_MATCH` or `DATABASE_VALIDATION_PARTIAL_MATCH` when
-	// applicable, and `COULD_NOT_PERFORM_DATABASE_VALIDATION` when the request is
-	// left with nothing to compare because a check could not be performed, for
-	// example when the only selected service came back `REGISTRY_UNAVAILABLE`. A
-	// service that could not be performed beside another service's match can raise
-	// no warning, and the request can still be `Approved`: to find partial
-	// failures, compare the services you requested with `services_used`, then read
-	// `database_validation.errors` and, when `save_api_request` is `true`, each
-	// service's `outcome_code`. A service whose first source found no match and
-	// whose second source then did not answer raises no
-	// `DATABASE_VALIDATION_NO_MATCH`: it ends `REGISTRY_UNAVAILABLE`, and as the
-	// only selected service it raises `COULD_NOT_PERFORM_DATABASE_VALIDATION`. A
-	// full match can still carry warnings: the partial-match warning when `per_dni`
-	// or `bra_cpf` confirmed the number under another holder's name while another
-	// service matched in full, or a warning about another service's
-	// superseded-document or unconfirmed answer. A `no_match` can carry both match
-	// warnings: when a rejected fingerprint or selfie, or a deceased holder,
-	// overrides the aggregate to `no_match`, the partial-match warning the other
-	// comparisons would have raised is kept beside the no-match one, and the
-	// stricter action applies.
+	// applicable. A full match can still carry warnings: the partial-match warning
+	// when `per_dni` or `bra_cpf` confirmed the number under another holder's name
+	// while another service matched in full, or a warning about another service's
+	// superseded-document or unconfirmed answer.
 	Warnings []DatabaseValidationValidateResponseDatabaseValidationWarnings `json:"warnings"`
 
 	// Present when a selected service returned no result while another one did, so
@@ -825,19 +752,13 @@ func (r *DatabaseValidationValidateResponseDatabaseValidation) UnmarshalJSON(dat
 // for example) is inconclusive while another service matched - or when the
 // partial-match warning carries a name mismatch from a registry that returns
 // the holder's own name (`per_dni` or `bra_cpf` confirmed the identification
-// number but returned a different name; when the name is so different that the
-// aggregate `match_type` is `no_match`, the no-match warning and
-// `no_match_action` apply instead, unless only a rejected fingerprint or
-// selfie, or a deceased holder, made it `no_match`: then both warnings are
-// raised and the stricter action applies). A service whose first source found
-// no match and whose second source then did not answer is such a check: it ends
-// `REGISTRY_UNAVAILABLE`, raises no no-match warning and is not declined by
-// `no_match_action`, so as the only selected service it puts the request `In
-// Review`. `Approved` otherwise, including a request in which no service
-// compared a field and no warning applies (an outcome-only screening with no
-// hit) and a lone `DOCUMENT_NOT_FOUND` sent with `no_match_action: NO_ACTION`.
-// A request that selected several services can be `Approved` on one service's
-// match while another was unavailable, so check `warnings`, `errors` and each
+// number but returned a different name; when the aggregate `match_type` is
+// `no_match`, the no-match warning and `no_match_action` apply instead).
+// `Approved` otherwise, including a request in which no service compared a
+// field and no warning applies (an outcome-only screening with no hit) and a
+// lone `DOCUMENT_NOT_FOUND` sent with `no_match_action: NO_ACTION`. A request
+// that selected several services can be `Approved` on one service's match while
+// another was unavailable, so check `warnings`, `errors` and each
 // `outcome_code` too.
 //
 // DatabaseValidationValidateResponseDatabaseValidationStatus is a string with
@@ -876,29 +797,18 @@ const (
 // DatabaseValidationValidateResponseDatabaseValidationMatchType: Overall
 // comparison result across the services that compared fields: any `full_match`
 // → `full_match`; else any `partial_match` → `partial_match`; else `no_match`.
-// Four results override the aggregate whatever another service returned: a
-// rejected fingerprint or selfie comparison (`BIOMETRIC_NO_MATCH`, or
-// `validation.biometric: no_match`) floors it to `no_match`, a fraud-list hit
-// from the South Africa fraud screening floors it to `partial_match`, a
-// `DECEASED` answer from Brazil's CPF and name check (`bra_cpf_name_check`,
-// formerly `bra_death_check`) floors it to `no_match` however well the
-// submitted data matches the record, and a deceased flag that carries no
-// compared fields floors it to `no_match` (any other `DECEASED` answer that
-// does compare fields keeps its own comparison, and a deceased flag alone
-// leaves `match_type` `null`). An override adds its result and removes no
-// warning the request would otherwise have raised: when the other services'
-// comparisons add up to `partial_match` (added up as `match_type` is, so a
-// service that matched in full still outvotes another's partial match), the
-// partial-match warning is raised beside the no-match one and the stricter of
-// `partial_match_action` and `no_match_action` applies. A selfie that could not
-// be used (`BIOMETRIC_IMAGE_UNUSABLE`) is not a rejection and overrides
-// nothing. A service that compared nothing (an `INCONCLUSIVE` answer, an
-// outcome-only screening) does not contribute, so `match_type` can be `null`,
-// or report another service's match while the inconclusive service still sends
-// the request to review. A service that ends `REGISTRY_UNAVAILABLE` does not
-// contribute either, including one whose first source found no match before its
-// second source failed to answer: that no-match is not counted, so with that
-// service alone `match_type` is `null`, not `no_match`.
+// Three results override the aggregate whatever another service returned: a
+// rejected fingerprint comparison floors it to `no_match`, a fraud-list hit
+// from the South Africa fraud screening floors it to `partial_match`, and a
+// deceased flag that carries no compared fields floors it to `no_match` (a
+// `DECEASED` answer that does compare fields, such as Brazil's death check,
+// keeps its own comparison, and a deceased flag alone leaves `match_type`
+// `null`). A rejected selfie (`validation.biometric: no_match`) is a
+// per-service rule: it makes that service's comparison `no_match`, and another
+// service's full match can still make the request `full_match`. A service that
+// compared nothing (an `INCONCLUSIVE` answer, an outcome-only screening) does
+// not contribute, so `match_type` can be `null`, or report another service's
+// match while the inconclusive service still sends the request to review.
 // `mex_sat_taxpayer_lists`, a screening, counts only when it is the only
 // service named. It is a comparison, not the decision: read `status`.
 //
@@ -923,18 +833,7 @@ type DatabaseValidationValidateResponseDatabaseValidationWarnings struct {
 	// Machine-readable risk identifier.
 	Risk string `json:"risk"`
 
-	// Extra context for the warning, when available. On
-	// `COULD_NOT_PERFORM_DATABASE_VALIDATION`, `services` lists each check that ran
-	// without a usable answer, once, and `reason`, when present, is the warning's
-	// `long_description`. Beside `DATABASE_VALIDATION_NO_MATCH`, `reason` gives
-	// each listed check's own reason, or else the cause its `outcome_code` names:
-	// `INCONCLUSIVE`, the search ran but could not confirm or rule out a match;
-	// `BIOMETRIC_IMAGE_UNUSABLE`, the source could not use the submitted data;
-	// `REGISTRY_UNAVAILABLE` or `REGISTRY_ERROR`, the source did not return a
-	// result; `INVALID_INPUT` or `INVALID_DOCUMENT_FORMAT`, the source refused the
-	// submitted data; a missing or other outcome, the source did not return a
-	// definitive result. See [Database Validation
-	// warnings](/core-technology/database-validation/database-validation-warnings#which-checks-the-could-not-perform-warning-lists).
+	// Extra context for the warning, when available.
 	AdditionalData map[string]any `json:"additional_data"`
 
 	// `warning`, `information`, or `error` - how the risk affected the outcome.
@@ -967,11 +866,6 @@ type DatabaseValidationValidateResponseDatabaseValidationErrors struct {
 	// `false` when the source refused the data it was sent and the input must be
 	// corrected first.
 	Retryable bool `json:"retryable"`
-
-	// Present on a `secondary_check_requires_input` entry: the fields the secondary
-	// check needs before it can run (for example `address_element_1` and
-	// `address_element_5`). Send them and try again.
-	MissingRequiredFields []string `json:"missing_required_fields"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.

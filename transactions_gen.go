@@ -67,20 +67,6 @@ func (r *TransactionsService) BatchDelete(ctx context.Context, params Transactio
 // no rail reaches the counterparty, arrives as a `travel_rule.status.updated`
 // webhook. Your rules run again when the rail or the status changes.
 //
-// At the public price, Travel Rule exchanges are free. An organization's own
-// outbound rate applies once per exchange started while billing is enabled.
-// Outbound transfers below the threshold or with Travel Rule off use the
-// Transaction Monitoring allowance and can incur charges beyond it. A free
-// workspace pays neither base fee until billing is enabled. Inbound transfers
-// have no base price.
-//
-// For prepaid outbound requests with Travel Rule and billing enabled, the
-// credit check covers the higher of the exchange and monitoring prices plus
-// wallet screening required at submission. A later lookup for attribution can
-// be skipped for insufficient credit without rejecting the transaction. [Wallet
-// and counterparty screening](/transaction-monitoring/travel-rule#pricing) can
-// incur separate charges.
-//
 //	POST /v3/transactions/
 func (r *TransactionsService) Create(ctx context.Context, params TransactionsCreateParams, opts ...option.RequestOption) (*TransactionDetail, error) {
 	res := new(TransactionDetail)
@@ -741,12 +727,10 @@ type TransactionsCreateParams struct {
 	NetworkSnapshot Opt[TransactionsCreateParamsNetworkSnapshot] `json:"network_snapshot"`
 
 	// Per-transaction override for crypto blockchain analytics screening. When
-	// `true`, the transaction is screened even if transaction monitoring is off for
-	// the application. When `false`, the regular crypto screening is skipped. When
-	// omitted or `null`, the transaction is screened when transaction monitoring is
-	// on. Sandbox applications never screen wallets. Travel Rule VASP attribution
-	// has its own setting, which this field does not control; it is charged only
-	// when it makes a new, successful wallet lookup. Crypto screening requires
+	// `true`, crypto screening is performed regardless of the application default.
+	// When `false`, crypto screening is skipped even if enabled in the application
+	// settings. When omitted or `null`, the application-level default configured in
+	// the Console is used. Crypto screening requires
 	// `transaction_details.direction`, `currency_kind: "crypto"`, a chain/currency,
 	// and the wallet address selected by the direction: inbound pre-transfer
 	// screening uses `counterparty.payment_method.account_id`, inbound
@@ -1385,9 +1369,8 @@ type TransactionDetail struct {
 	// flip them to `IN_REVIEW`/`DECLINED` synchronously.
 	Status TransactionDetailStatus `json:"status"`
 
-	// How the record originated: `LIVE` for transactions submitted directly through
-	// the API or SDK, `IMPORTED` for transactions loaded by an import job, from the
-	// console or the import API.
+	// How the record originated: `LIVE` for transactions submitted through the API
+	// or SDK, `IMPORTED` for transactions loaded through the console import.
 	Source TransactionDetailSource `json:"source"`
 
 	// Transaction amount as a decimal string with trailing zeros stripped (e.g.
@@ -1442,10 +1425,9 @@ type TransactionDetail struct {
 	// time.
 	Metadata map[string]any `json:"metadata"`
 
-	// Your `custom_properties` plus screening results. Use `custom_values.<key>` in
-	// rule conditions. Exchange fields appear after wallet screening and reflect
-	// only the screened wallet's own attribution, never its counterparties.
-	Props TransactionDetailProps `json:"props"`
+	// The `custom_properties` you supplied at create time. Each key is addressable
+	// in rule conditions as `custom_values.<key>`.
+	Props map[string]any `json:"props"`
 
 	// Tags attached to the transaction (manually or by rules).
 	Tags []TransactionDetailTags `json:"tags"`
@@ -1503,10 +1485,9 @@ type TransactionDetail struct {
 	// exchange.
 	ActionRequired TransactionDetailActionRequired `json:"action_required"`
 
-	// Usage for this transaction, with `total_price` and one item per usage event.
-	// Each item contains `usage_type`, `price`, `details` and `created_at`. A free
-	// exchange can have a zero-priced `travel_rule` item. Each new screening adds a
-	// separate item. The value is `null` if there are no usage items.
+	// Cost of this transaction: `total_price` and `items`, one per charge, each
+	// with `usage_type`, `price`, `details` and `created_at`. A re-screen of the
+	// same transaction is a new item.
 	CostBreakdown map[string]any `json:"cost_breakdown"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
@@ -1563,8 +1544,8 @@ const (
 )
 
 // TransactionDetailSource: How the record originated: `LIVE` for transactions
-// submitted directly through the API or SDK, `IMPORTED` for transactions loaded
-// by an import job, from the console or the import API.
+// submitted through the API or SDK, `IMPORTED` for transactions loaded through
+// the console import.
 //
 // TransactionDetailSource is a string with known values below. The set is open:
 // other values may appear and never cause an error.
@@ -1592,29 +1573,6 @@ const (
 	TransactionDetailSeverityHigh     TransactionDetailSeverity = "HIGH"
 	TransactionDetailSeverityCritical TransactionDetailSeverity = "CRITICAL"
 )
-
-// TransactionDetailProps: Your `custom_properties` plus screening results. Use
-// `custom_values.<key>` in rule conditions. Exchange fields appear after wallet
-// screening and reflect only the screened wallet's own attribution, never its
-// counterparties.
-type TransactionDetailProps struct {
-	// True for attribution to a licensed exchange or licensed P2P exchange. False
-	// does not establish self-custody.
-	WalletLicensedExchange bool `json:"wallet_licensed_exchange"`
-
-	// Category of the wallet's own virtual asset service provider, or null without
-	// a VASP attribution.
-	WalletVASPCategory string `json:"wallet_vasp_category"`
-
-	// JSON describes the decoded object: raw JSON, present, null and unknown
-	// fields.
-	JSON ResponseJSON `json:"-"`
-}
-
-// UnmarshalJSON decodes TransactionDetailProps leniently.
-func (r *TransactionDetailProps) UnmarshalJSON(data []byte) error {
-	return unmarshalResponse(data, r, &r.JSON)
-}
 
 // TransactionDetailTags is a response object.
 type TransactionDetailTags struct {
@@ -2129,27 +2087,9 @@ type TransactionDetailProviderResults struct {
 	Provider   string                                     `json:"provider"`
 	ResultType TransactionDetailProviderResultsResultType `json:"result_type"`
 	Status     string                                     `json:"status"`
-
-	// The provider result's severity. On `WALLET_SCREENING` and
-	// `TRANSACTION_SCREENING` results, a low band with `payload.sanctions_hit` true
-	// is a sanctions hit, not a clear.
-	Severity string `json:"severity"`
-
-	// The provider result's 0-100 score. On `WALLET_SCREENING` and
-	// `TRANSACTION_SCREENING` results it is the screening provider's own risk
-	// grade; a sanctions hit, including exposure through the address's funds, is
-	// reported separately in `payload.sanctions_hit`.
-	Score int64 `json:"score"`
-
-	// A short human-readable summary of the result. On a completed
-	// `TRANSACTION_SCREENING` result with no sanctions hit it can end with a note
-	// quoting a sanctions designation that the public block explorer tags on the
-	// transaction's own sender or receiver, for example `Explorer tag: sender "OFAC
-	// Blocked". This is a current public label, not this screening's verdict; check
-	// current sanctions status with wallet screening`. The note never changes
-	// `score`, `severity` or `payload.sanctions_hit`, which always come from the
-	// screening provider; the same text is in `payload.summary`.
-	Summary string `json:"summary"`
+	Severity   string                                     `json:"severity"`
+	Score      int64                                      `json:"score"`
+	Summary    string                                     `json:"summary"`
 
 	// Raw provider response payload.
 	Payload   map[string]any `json:"payload"`
@@ -2197,10 +2137,8 @@ type TransactionTravelRule struct {
 	// masked until ownership is confirmed.
 	BeneficiaryData map[string]any `json:"beneficiary_data"`
 
-	// `matched` tells you whether the names matched. When another organization
-	// supplies the name for comparison, you receive only `matched`. Comparisons
-	// against your own records can include `score` and other details. `name_match`
-	// is null until a comparison runs.
+	// The name comparison that decided the transfer (score and strictness). Null
+	// until one ran. The compared names are masked together with the parties.
 	NameMatch map[string]any      `json:"name_match"`
 	DataMatch TravelRuleDataMatch `json:"data_match"`
 
@@ -2756,10 +2694,8 @@ type TransactionListTravelRule struct {
 	// masked until ownership is confirmed.
 	BeneficiaryData map[string]any `json:"beneficiary_data"`
 
-	// `matched` tells you whether the names matched. When another organization
-	// supplies the name for comparison, you receive only `matched`. Comparisons
-	// against your own records can include `score` and other details. `name_match`
-	// is null until a comparison runs.
+	// The name comparison that decided the transfer (score and strictness). Null
+	// until one ran. The compared names are masked together with the parties.
 	NameMatch map[string]any      `json:"name_match"`
 	DataMatch TravelRuleDataMatch `json:"data_match"`
 
@@ -3397,10 +3333,8 @@ type TransactionRuleConditionParam struct {
 	// (the counterparty VASP's country), counterparty_responsiveness (RESPONSIVE,
 	// UNRESPONSIVE or UNKNOWN), subject_days_since_previous_transaction, tags, and
 	// custom_values.<key> for any key submitted in custom_properties on transaction
-	// create. After wallet screening, use custom_values.wallet_licensed_exchange
-	// (boolean) or custom_values.wallet_vasp_category (string or null) for the
-	// screened wallet’s own attribution. Country-code fields accept ISO-2 or ISO-3;
-	// both sides are normalized to ISO-3 before comparison. Required.
+	// create. Country-code fields accept ISO-2 or ISO-3; both sides are normalized
+	// to ISO-3 before comparison. Required.
 	Field string `json:"field"`
 
 	// Comparison operator. in/not_in test membership (value may be a list or a
@@ -4029,10 +3963,8 @@ type TransactionRuleCondition struct {
 	// (the counterparty VASP's country), counterparty_responsiveness (RESPONSIVE,
 	// UNRESPONSIVE or UNKNOWN), subject_days_since_previous_transaction, tags, and
 	// custom_values.<key> for any key submitted in custom_properties on transaction
-	// create. After wallet screening, use custom_values.wallet_licensed_exchange
-	// (boolean) or custom_values.wallet_vasp_category (string or null) for the
-	// screened wallet’s own attribution. Country-code fields accept ISO-2 or ISO-3;
-	// both sides are normalized to ISO-3 before comparison.
+	// create. Country-code fields accept ISO-2 or ISO-3; both sides are normalized
+	// to ISO-3 before comparison.
 	Field string `json:"field"`
 
 	// Comparison operator. in/not_in test membership (value may be a list or a
@@ -4441,9 +4373,7 @@ type TravelRuleMessage struct {
 	Direction TravelRuleMessageDirection `json:"direction"`
 
 	// Who wrote it on its own side: a console user's email or an API key label, or
-	// the other VASP's name. On the public pickup portal, a message from the
-	// sending VASP carries that company's name instead of the person or API key, or
-	// an empty string when its company name is withheld.
+	// the other VASP's name.
 	Author string `json:"author"`
 	Body   string `json:"body"`
 
@@ -4496,9 +4426,8 @@ type TravelRuleMessageAttachment struct {
 	Label string `json:"label"`
 	Note  string `json:"note"`
 
-	// Who attached it. On the public pickup portal, a file from the sending VASP
-	// shows that company's name, never the person or API key behind it, or an empty
-	// string when its company name is withheld.
+	// Who attached it. In the pickup portal, a file you sent shows your VASP name,
+	// never the person or API key behind it.
 	UploadedBy string                             `json:"uploaded_by"`
 	CreatedAt  time.Time                          `json:"created_at"`
 	Files      []TravelRuleMessageAttachmentFiles `json:"files"`

@@ -50,23 +50,20 @@ type AgeEstimationService struct {
 // endpoint returns `403` with the not-enough-credits error before any image
 // processing.
 //
-// **Live session persistence (`save_api_request`, default `true`).** When
-// `true`, the call is persisted as an API-type session: it appears in the
-// Business Console, the returned `request_id` is a real session id you can pass
-// to `GET /v3/session/{sessionId}/decision/` (the result is exposed there in
+// **Session persistence (`save_api_request`, default `true`).** When `true`,
+// the call is persisted as an API-type session: it appears in the Business
+// Console, the returned `request_id` is a real session id you can pass to `GET
+// /v3/session/{sessionId}/decision/` (the result is exposed there in
 // `liveness_checks[]`, with `features: ["AGE_ESTIMATION"]`), the face crop and
 // reference image are stored, the face embedding is added to your application's
 // face index (used by face search and duplicate detection), and a
 // `status.updated` webhook is emitted. When `false`, nothing is stored and
 // `request_id` is a one-off correlation UUID that cannot be looked up later.
 //
-// **Sandbox.** With `save_api_request` set to `true` (default), use
-// `request_id` in `GET /v3/session/{request_id}/decision/`. Didit sends
-// `status.updated` to configured sandbox endpoints. With `false`, there is no
-// session, decision lookup or webhook. Sandbox API keys skip all processing and
-// billing: after request validation (malformed input still returns `400`), the
-// endpoint returns a static `Approved` mock payload (`age_estimation: 30`, no
-// warnings) and no credits are consumed.
+// **Sandbox.** Sandbox API keys skip all processing and billing: after request
+// validation (malformed input still returns `400`), the endpoint returns a
+// static `Approved` mock payload (`age_estimation: 30`, no warnings), no
+// session is persisted, and no credits are consumed.
 //
 // **Authentication.** Send your application's API key in the `x-api-key`
 // header. Missing or invalid credentials return `403` (`{"detail": "You do not
@@ -130,71 +127,10 @@ type AgeEstimationEstimateParams struct {
 	// JSON-encoded string field (e.g. `metadata={"flow":"age-gate"}`) - it is
 	// parsed into an object.
 	Metadata Opt[map[string]any] `json:"metadata"`
-
-	// Optional. The processing basis of this request, recorded on the saved
-	// session. Unknown keys return `400`. How long the biometric data is kept is
-	// set by the application's retention settings and by the statutory limit of a
-	// covered state, never by the request. Recorded only when
-	// `save_api_request=true`, because that is when the request is saved as a
-	// session. In multipart requests, send it as a JSON-encoded string field.
-	Processing Opt[AgeEstimationEstimateParamsProcessing] `json:"processing"`
-
-	// Optional. Explicit biometric consent you already collected from the person,
-	// recorded on the saved session as `status: "given"` with trigger
-	// `customer_collected`. See [Biometric
-	// consent](/getting-started/biometric-consent). Recorded only when
-	// `save_api_request=true`, because that is when the request is saved as a
-	// session. In multipart requests, send it as a JSON-encoded string field.
-	BiometricConsent Opt[AgeEstimationEstimateParamsBiometricConsent] `json:"biometric_consent"`
 }
 
 // MarshalJSON encodes the fields that are set.
 func (r AgeEstimationEstimateParams) MarshalJSON() ([]byte, error) {
-	return marshalParams(r)
-}
-
-// AgeEstimationEstimateParamsProcessing: Optional. The processing basis of this
-// request, recorded on the saved session. Unknown keys return `400`. How long
-// the biometric data is kept is set by the application's retention settings and
-// by the statutory limit of a covered state, never by the request. Recorded
-// only when `save_api_request=true`, because that is when the request is saved
-// as a session. In multipart requests, send it as a JSON-encoded string field.
-type AgeEstimationEstimateParamsProcessing struct {
-	// Why the biometric data is processed (free text, for example `authentication`
-	// or `fraud_prevention`).
-	Purposes Opt[[]string] `json:"purposes"`
-
-	// Where the person is: ISO 3166-2 subdivision codes (`US-IL`, `ES-M`) or US
-	// state codes (`IL`). Every covered state in the list is recorded, so
-	// `["US-NY", "US-IL"]` puts the person under the Illinois limit too. A
-	// subdivision of another country never matches the US state with the same
-	// letters (`MX-CO` is not Colorado).
-	Jurisdictions Opt[[]string] `json:"jurisdictions"`
-}
-
-// MarshalJSON encodes the fields that are set.
-func (r AgeEstimationEstimateParamsProcessing) MarshalJSON() ([]byte, error) {
-	return marshalParams(r)
-}
-
-// AgeEstimationEstimateParamsBiometricConsent: Optional. Explicit biometric
-// consent you already collected from the person, recorded on the saved session
-// as `status: "given"` with trigger `customer_collected`. See [Biometric
-// consent](/getting-started/biometric-consent). Recorded only when
-// `save_api_request=true`, because that is when the request is saved as a
-// session. In multipart requests, send it as a JSON-encoded string field.
-type AgeEstimationEstimateParamsBiometricConsent struct {
-	// When the person gave explicit biometric consent (ISO 8601). Cannot be in the
-	// future. Required.
-	GivenAt time.Time `json:"given_at"`
-
-	// Version id of the consent text the person accepted, in your own records.
-	// Required.
-	TextVersion string `json:"text_version"`
-}
-
-// MarshalJSON encodes the fields that are set.
-func (r AgeEstimationEstimateParamsBiometricConsent) MarshalJSON() ([]byte, error) {
 	return marshalParams(r)
 }
 

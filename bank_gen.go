@@ -212,12 +212,8 @@ func (r *BankService) GetAccount(ctx context.Context, accountID string, opts ...
 
 // GetBalances: Get account balances.
 //
-// Returns the typed balances of an account with their reference dates and
-// nullable top-level `last_synced_at` fetch timestamp (`null` when no balance
-// has been fetched yet). Balances are replaced at each sync in the UK and
-// Europe; in the United States, balances are fetched only when you call an
-// optional paid on-demand refresh (`refresh_connection`, when `balances` is in
-// `scopes_granted`).
+// Returns the typed balances of an account with their reference dates. Balances
+// are replaced at each sync.
 //
 // Needs an API key with read access to Bank data: a full-access key has it, and
 // a scoped key needs `bank-data` read in its scopes. Otherwise the call answers
@@ -474,41 +470,18 @@ func (r *BankService) ListTransactions(ctx context.Context, accountID string, pa
 // using the `sync_id`, or subscribe to `bank.sync.completed`.
 // `bank.data.updated` follows only when the sync stores changes.
 //
-// In the UK and Europe, live syncs are included in the monthly price of the
-// connection, like automatic syncs: nothing extra is charged. In markets with
-// paid on-demand refreshes (such as the United States, at $0.15 per refreshed
-// account at list price), automatic transaction updates (when `transactions` is
-// in `scopes_granted`) are included in the monthly fee while calling this
-// endpoint refreshes the connection's granted resources (`scopes_granted`, such
-// as `balances` and `transactions`) on demand and bills per refreshed account
-// (plan discounts and contract rates apply; sandbox is $0). Before queueing or
-// dispatching a paid refresh, Didit verifies pricing and balance coverage for
-// the connection's open accounts and answers `402 insufficient_credits`
-// (`next_action: "top_up_balance"`; self-service organizations top up in the
-// Console) if uncovered, or `403 contract_rate_missing` if your organization
-// has no chargeable price above the route cost floor for paid refreshes,
-// without queueing a run or touching your budget. If balance drops after the
-// run is queued and before the refresh is dispatched, the asynchronous run
-// fails with `error.code: "insufficient_balance"` (readable via `get_sync_run`
-// using the `bank.sync.completed` webhook's `sync_id`, or on a waited `200`
-// response), refunds the daily refresh budget unit, and leaves the active
-// connection running. Paid on-demand refreshes are charged when the refresh
-// request is accepted, even if the bank fetch later fails or times out; if a
-// refresh is already running or fails before dispatch, nothing is charged, and
-// if only some accounts are accepted before an error on a later account, only
-// the accepted accounts are billed. Billed on-demand refreshes appear in
-// Console Settings -> Billing and plan -> Usage as Bank data on-demand refresh.
-//
+// Live syncs are included in the monthly price of the connection, like the
+// automatic syncs: nothing extra is charged. The only limit is the bank's.
 // Banks limit reads without the person present, for example to four a day (the
 // Didit Test Bank in sandbox does the same). The automatic syncs of the day
 // (`sync.frequency_per_day`) are set aside first and the rest are yours, so
 // `sync.budgets` shows what is left and `sync.live_syncs_left_today` how many
 // live syncs remain today. The automatic schedule never uses the last two reads
-// of a day where a shared daily limit applies, so two live syncs remain. When
-// the budget is used up the call answers `429 refresh_limit_reached` with
-// `Retry-After` (the seconds until the budget resets, 1 to 86400) and a `sync`
-// object with `live_syncs_left_today` and `budgets`. The limit is a ceiling set
-// by the bank, not a promise of a number of syncs.
+// of a day, so two live syncs always remain. When the budget is used up the
+// call answers `429 refresh_limit_reached` with `Retry-After` (the seconds
+// until the budget resets, 1 to 86400) and a `sync` object with
+// `live_syncs_left_today` and `budgets`. The limit is a ceiling set by the
+// bank, not a promise of a number of syncs.
 //
 // The bank also asks to rest after every read of a connection, whoever made it
 // (a few minutes, 15 on most banks): a call inside that rest answers `429
@@ -529,11 +502,6 @@ func (r *BankService) ListTransactions(ctx context.Context, accountID string, pa
 // Refreshing a deleted connection answers `409 connection_not_active`. A
 // one-time connection is read once and its access then ends, so refreshing it
 // answers `409 one_time_connection`: create a new link to read the bank again.
-//
-// On connections whose route fetches balances only on explicit on-demand
-// refresh, calling this endpoint while an automatic sync is already queued or
-// running answers `409 sync_in_progress` (`next_action: "retry_later"`) without
-// spending refresh budget; retry once the automatic sync finishes.
 //
 //	POST /v3/bank/connections/{id}/refresh/
 func (r *BankService) RefreshConnection(ctx context.Context, id string, params BankRefreshConnectionParams, opts ...option.RequestOption) (*BankRefreshConnectionResponse, error) {
@@ -562,10 +530,9 @@ func (r *BankService) RefreshConnection(ctx context.Context, id string, params B
 // A one-time connection has no consent to renew: it answers `409
 // one_time_connection`, and a new link reads the bank again.
 //
-// If the connection is `renewal_required`, you can renew immediately even with
-// more than 30 days left. An active connection returns `409 renewal_not_needed`
-// while more than 30 days remain. After `consent.renewable_until` it answers
-// `409 renewal_window_expired` and the person connects again.
+// Until the consent has 30 days left or fewer it answers `409
+// renewal_not_needed`; after `consent.renewable_until` it answers `409
+// renewal_window_expired` and the person connects again.
 //
 // Needs an API key with write access to Bank data, because this operation
 // changes something: a full-access key has it, and a scoped key needs
@@ -1093,10 +1060,7 @@ type BankLinkError struct {
 	// `status` tells them apart: `opened` means the person can try again, `failed`
 	// means the link ended. Branch on `status`, not on the code alone. A link ended
 	// by the simulate operation fails at once. A renew link whose connection
-	// changed meanwhile reads `renewal_not_needed` or `renewal_window_expired`. On
-	// routes where balances are fetched only on explicit on-demand refresh,
-	// withholding `transactions` on an ongoing connect or renewal link always ends
-	// `failed` with `reduced_grant`, even if `accept_reduced_grant: true`.
+	// changed meanwhile reads `renewal_not_needed` or `renewal_window_expired`.
 	Code BankLinkErrorCode `json:"code"`
 
 	// Plain-language explanation for a developer.
@@ -1135,10 +1099,7 @@ func (r *BankLinkError) UnmarshalJSON(data []byte) error {
 // `status` tells them apart: `opened` means the person can try again, `failed`
 // means the link ended. Branch on `status`, not on the code alone. A link ended
 // by the simulate operation fails at once. A renew link whose connection
-// changed meanwhile reads `renewal_not_needed` or `renewal_window_expired`. On
-// routes where balances are fetched only on explicit on-demand refresh,
-// withholding `transactions` on an ongoing connect or renewal link always ends
-// `failed` with `reduced_grant`, even if `accept_reduced_grant: true`.
+// changed meanwhile reads `renewal_not_needed` or `renewal_window_expired`.
 //
 // BankLinkErrorCode is a string with known values below. The set is open: other
 // values may appear and never cause an error.
@@ -1296,12 +1257,7 @@ type BankLinkCreateRequest struct {
 
 	// What to read. `accounts` is always included: name, type, currency,
 	// identifiers and the holder name where the bank shares it. Default
-	// `["accounts"]`. On routes where balances are fetched only on explicit
-	// on-demand refresh, ongoing links require `transactions` in `data` (one-time
-	// reads do not). Requesting `access: ongoing` without `transactions` on such a
-	// route is refused during bank sign-in unless `allow_one_time_fallback: true`
-	// is set, in which case the person can confirm and complete a one-time read
-	// instead.
+	// `["accounts"]`.
 	Data Opt[[]BankLinkCreateRequestData] `json:"data"`
 
 	// The most days of transaction history to request, 1 to 365, default 90. It is
@@ -1390,11 +1346,7 @@ type BankLinkCreateRequest struct {
 	// making accounts available in time after sign-in is also not a reduced grant:
 	// the link stays `opened` with a retryable `bank_unavailable` error so the
 	// person can try again (and ends `failed` with `bank_unavailable` if retries
-	// are exhausted). Exception: on routes where balances are fetched only on
-	// explicit on-demand refresh, ongoing access requires `transactions`; if the
-	// bank withholds `transactions` during an ongoing connect or renewal link, the
-	// link ends `failed` with `reduced_grant` even when `accept_reduced_grant:
-	// true`.
+	// are exhausted).
 	AcceptReducedGrant Opt[bool] `json:"accept_reduced_grant"`
 
 	// Let the person share more than one bank through this link (at most 10, each
@@ -2071,9 +2023,7 @@ type BankBalances struct {
 	AccountID string        `json:"account_id"`
 	Balances  []BankBalance `json:"balances"`
 
-	// When the balances were last fetched from the bank, or `null` when balances
-	// have not been fetched yet (for example before the first explicit refresh on
-	// connections where balances are fetched only on demand).
+	// When the balances were last fetched from the bank.
 	LastSyncedAt time.Time `json:"last_synced_at"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
@@ -2101,20 +2051,9 @@ type BankBalance struct {
 	Amount string `json:"amount"`
 
 	// ISO 4217 currency code.
-	Currency string `json:"currency"`
-
-	// Bank-reported balance reference date (YYYY-MM-DD), where the bank supplies
-	// one. For when Didit last fetched balances, read the top-level
-	// `last_synced_at` field on the balances response.
-	ReferenceDate string `json:"reference_date"`
-
-	// Bank-reported timestamp of the last change to this balance, where the bank
-	// supplies one (nullable, and distinct from the top-level `last_synced_at`
-	// fetch timestamp). In the United States, automatic scheduled syncs update
-	// transactions only and leave the previous balance snapshot unchanged until you
-	// call an optional paid on-demand refresh (when `balances` is in
-	// `scopes_granted`).
-	LastChangeAt time.Time `json:"last_change_at"`
+	Currency      string    `json:"currency"`
+	ReferenceDate string    `json:"reference_date"`
+	LastChangeAt  time.Time `json:"last_change_at"`
 
 	// Whether an overdraft limit is included, where the bank says.
 	CreditLimitIncluded bool `json:"credit_limit_included"`
@@ -2502,10 +2441,8 @@ type BankConnectionSync struct {
 	// `partial`, and `failed` when no account succeeded.
 	InitialStatus BankConnectionSyncInitialStatus `json:"initial_status"`
 
-	// `true` only when `initial_status` is `succeeded`: accounts and recent
-	// transactions are readable, along with balances on routes that fetch balances
-	// automatically (on routes where balances are fetched only on explicit
-	// on-demand refresh, balances populate on the first refresh).
+	// `true` only when `initial_status` is `succeeded`: accounts, balances and
+	// recent transactions are readable.
 	InitialComplete bool `json:"initial_complete"`
 
 	// `true` when the history backfill ended, for any reason. Ranges it could not
@@ -2531,10 +2468,8 @@ type BankConnectionSync struct {
 	FrequencyPerDay int64 `json:"frequency_per_day"`
 
 	// How many live syncs (`refresh_connection`) are left today within the bank's
-	// limit: the tightest budget's `remaining`. `null` where the bank sets no daily
-	// limit. Included in the monthly price in the UK and Europe; optional and
-	// billed per refreshed account where on-demand refreshes are priced separately
-	// (such as $0.15 per refreshed account in the United States).
+	// limit: the tightest budget's `remaining`. `null` where the bank sets no
+	// limit. Live syncs are included in the monthly price.
 	LiveSyncsLeftToday int64 `json:"live_syncs_left_today"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
@@ -3052,14 +2987,7 @@ type BankSyncRun struct {
 	Results []BankSyncRunResult `json:"results"`
 
 	// Why the run failed as a whole. `null` when it did not. Errors of single
-	// accounts and resources are in `results`. For paid on-demand refreshes
-	// (`trigger: "requested"`), asynchronous pre-dispatch admission failures after
-	// queueing report `insufficient_balance` (when the balance dropped before
-	// dispatch) or `provider_unavailable` (when pricing or billing eligibility
-	// changed before dispatch), distinct from synchronous `402
-	// insufficient_credits` and `403 contract_rate_missing` refusals, and never
-	// pause the active connection. Once the bank has accepted the refresh, Didit
-	// settles the hold and records the per-account refresh charge.
+	// accounts and resources are in `results`.
 	Error BankSyncRunError `json:"error"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
@@ -3142,14 +3070,7 @@ const (
 )
 
 // BankSyncRunError: Why the run failed as a whole. `null` when it did not.
-// Errors of single accounts and resources are in `results`. For paid on-demand
-// refreshes (`trigger: "requested"`), asynchronous pre-dispatch admission
-// failures after queueing report `insufficient_balance` (when the balance
-// dropped before dispatch) or `provider_unavailable` (when pricing or billing
-// eligibility changed before dispatch), distinct from synchronous `402
-// insufficient_credits` and `403 contract_rate_missing` refusals, and never
-// pause the active connection. Once the bank has accepted the refresh, Didit
-// settles the hold and records the per-account refresh charge.
+// Errors of single accounts and resources are in `results`.
 type BankSyncRunError struct {
 	Code    string    `json:"code"`
 	Message string    `json:"message"`
@@ -3652,14 +3573,7 @@ type BankRefreshConnectionResponse struct {
 	Results []BankSyncRunResult `json:"results"`
 
 	// Why the run failed as a whole. `null` when it did not. Errors of single
-	// accounts and resources are in `results`. For paid on-demand refreshes
-	// (`trigger: "requested"`), asynchronous pre-dispatch admission failures after
-	// queueing report `insufficient_balance` (when the balance dropped before
-	// dispatch) or `provider_unavailable` (when pricing or billing eligibility
-	// changed before dispatch), distinct from synchronous `402
-	// insufficient_credits` and `403 contract_rate_missing` refusals, and never
-	// pause the active connection. Once the bank has accepted the refresh, Didit
-	// settles the hold and records the per-account refresh charge.
+	// accounts and resources are in `results`.
 	Error BankRefreshConnectionResponseError `json:"error"`
 
 	// How the sync ended.
@@ -3711,14 +3625,6 @@ const (
 
 // BankRefreshConnectionResponseError: Why the run failed as a whole. `null`
 // when it did not. Errors of single accounts and resources are in `results`.
-// For paid on-demand refreshes (`trigger: "requested"`), asynchronous
-// pre-dispatch admission failures after queueing report `insufficient_balance`
-// (when the balance dropped before dispatch) or `provider_unavailable` (when
-// pricing or billing eligibility changed before dispatch), distinct from
-// synchronous `402 insufficient_credits` and `403 contract_rate_missing`
-// refusals, and never pause the active connection. Once the bank has accepted
-// the refresh, Didit settles the hold and records the per-account refresh
-// charge.
 type BankRefreshConnectionResponseError struct {
 	Code    string    `json:"code"`
 	Message string    `json:"message"`
