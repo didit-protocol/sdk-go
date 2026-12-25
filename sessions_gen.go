@@ -5560,7 +5560,8 @@ type SessionDecisionIDVerifications struct {
 	// Raw address from document
 	Address string `json:"address"`
 
-	// Formatted full address
+	// Formatted full address. In Latin script when the address was read in Latin
+	// script and a Latin-script name exists for the place.
 	FormattedAddress string `json:"formatted_address"`
 
 	// Place of birth from document
@@ -5607,7 +5608,10 @@ type SessionDecisionIDVerifications struct {
 	// if no MRZ was detected.
 	MRZ SessionDecisionIDVerificationsMRZ `json:"mrz"`
 
-	// Structured address details
+	// Structured address details. When the address was read in Latin script and a
+	// Latin-script name exists for the place, `street_1`, `street_2`, `city`,
+	// `region` and `formatted_address` come in Latin script; `postal_code`,
+	// `country`, coordinates and `raw_results` are unchanged.
 	ParsedAddress SessionDecisionIDVerificationsParsedAddress `json:"parsed_address"`
 
 	// Additional document verification files
@@ -6162,7 +6166,11 @@ func (r *SessionDecisionIDVerificationsMRZ) UnmarshalJSON(data []byte) error {
 	return unmarshalResponse(data, r, &r.JSON)
 }
 
-// SessionDecisionIDVerificationsParsedAddress: Structured address details
+// SessionDecisionIDVerificationsParsedAddress: Structured address details. When
+// the address was read in Latin script and a Latin-script name exists for the
+// place, `street_1`, `street_2`, `city`, `region` and `formatted_address` come
+// in Latin script; `postal_code`, `country`, coordinates and `raw_results` are
+// unchanged.
 type SessionDecisionIDVerificationsParsedAddress struct {
 	City   string `json:"city"`
 	Label  string `json:"label"`
@@ -8543,9 +8551,17 @@ type SessionDecisionPOAVerifications struct {
 	// Raw address from the proof of address document
 	POAAddress string `json:"poa_address"`
 
-	// Formatted address from the proof of address document
-	POAFormattedAddress string                                          `json:"poa_formatted_address"`
-	POAParsedAddress    SessionDecisionPOAVerificationsPOAParsedAddress `json:"poa_parsed_address"`
+	// Formatted address from the proof of address document. In Latin script when
+	// the address was read in Latin script and a Latin-script name exists for the
+	// place.
+	POAFormattedAddress string `json:"poa_formatted_address"`
+
+	// Structured, geocoded breakdown of the proof of address document address. When
+	// the address was read in Latin script and a Latin-script name exists for the
+	// place, `street_1`, `street_2`, `city`, `region` and `formatted_address` come
+	// in Latin script; `postal_code`, `country`, coordinates and `raw_results` are
+	// unchanged.
+	POAParsedAddress SessionDecisionPOAVerificationsPOAParsedAddress `json:"poa_parsed_address"`
 
 	// Account-holder / addressee name extracted from the POA document, used for
 	// name matching. `null` when no name could be extracted.
@@ -8562,11 +8578,16 @@ type SessionDecisionPOAVerifications struct {
 	// Expected raw address for verification
 	ExpectedDetailsAddress string `json:"expected_details_address"`
 
-	// Expected formatted address for verification
+	// Expected formatted address for verification. In Latin script when the
+	// expected address is in Latin script and a Latin-script name exists for the
+	// place.
 	ExpectedDetailsFormattedAddress string `json:"expected_details_formatted_address"`
 
-	// Expected parsed address details for verification
-	ExpectedDetailsParsedAddress map[string]any `json:"expected_details_parsed_address"`
+	// Expected parsed address details for verification. When the expected address
+	// is in Latin script and a Latin-script name exists for the place, `street_1`,
+	// `street_2`, `city`, `region` and `formatted_address` come in Latin script;
+	// `postal_code`, `country`, coordinates and `raw_results` are unchanged.
+	ExpectedDetailsParsedAddress SessionDecisionPOAVerificationsExpectedDetailsParsedAddress `json:"expected_details_parsed_address"`
 
 	// Additional banking and contact details extracted from the document.
 	ExtraFields SessionDecisionPOAVerificationsExtraFields `json:"extra_fields"`
@@ -8732,7 +8753,11 @@ func (r *SessionDecisionPOAVerificationsDocumentMetadataOverlayManipulationManip
 	return unmarshalResponse(data, r, &r.JSON)
 }
 
-// SessionDecisionPOAVerificationsPOAParsedAddress is a response object.
+// SessionDecisionPOAVerificationsPOAParsedAddress: Structured, geocoded
+// breakdown of the proof of address document address. When the address was read
+// in Latin script and a Latin-script name exists for the place, `street_1`,
+// `street_2`, `city`, `region` and `formatted_address` come in Latin script;
+// `postal_code`, `country`, coordinates and `raw_results` are unchanged.
 type SessionDecisionPOAVerificationsPOAParsedAddress struct {
 	// Type of address (Street, Avenue, etc)
 	AddressType string `json:"address_type"`
@@ -8755,6 +8780,12 @@ type SessionDecisionPOAVerificationsPOAParsedAddress struct {
 	// Postal code
 	PostalCode       string                                                          `json:"postal_code"`
 	DocumentLocation SessionDecisionPOAVerificationsPOAParsedAddressDocumentLocation `json:"document_location"`
+
+	// Canonical geocoded address string.
+	FormattedAddress string `json:"formatted_address"`
+
+	// Raw geocoder result for the address, including coordinates.
+	RawResults SessionDecisionPOAVerificationsPOAParsedAddressRawResults `json:"raw_results"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
@@ -8782,6 +8813,378 @@ type SessionDecisionPOAVerificationsPOAParsedAddressDocumentLocation struct {
 
 // UnmarshalJSON decodes SessionDecisionPOAVerificationsPOAParsedAddressDocumentLocation leniently.
 func (r *SessionDecisionPOAVerificationsPOAParsedAddressDocumentLocation) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// SessionDecisionPOAVerificationsPOAParsedAddressRawResults: Raw geocoder
+// result for the address, including coordinates.
+type SessionDecisionPOAVerificationsPOAParsedAddressRawResults struct {
+	Types             []string                                                                     `json:"types"`
+	Geometry          SessionDecisionPOAVerificationsPOAParsedAddressRawResultsGeometry            `json:"geometry"`
+	PlaceID           string                                                                       `json:"place_id"`
+	FormattedAddress  string                                                                       `json:"formatted_address"`
+	NavigationPoints  []SessionDecisionPOAVerificationsPOAParsedAddressRawResultsNavigationPoints  `json:"navigation_points"`
+	AddressComponents []SessionDecisionPOAVerificationsPOAParsedAddressRawResultsAddressComponents `json:"address_components"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes SessionDecisionPOAVerificationsPOAParsedAddressRawResults leniently.
+func (r *SessionDecisionPOAVerificationsPOAParsedAddressRawResults) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// SessionDecisionPOAVerificationsPOAParsedAddressRawResultsGeometry is a
+// response object.
+type SessionDecisionPOAVerificationsPOAParsedAddressRawResultsGeometry struct {
+	Location     SessionDecisionPOAVerificationsPOAParsedAddressRawResultsGeometryLocation `json:"location"`
+	Viewport     SessionDecisionPOAVerificationsPOAParsedAddressRawResultsGeometryViewport `json:"viewport"`
+	LocationType string                                                                    `json:"location_type"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes SessionDecisionPOAVerificationsPOAParsedAddressRawResultsGeometry leniently.
+func (r *SessionDecisionPOAVerificationsPOAParsedAddressRawResultsGeometry) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// SessionDecisionPOAVerificationsPOAParsedAddressRawResultsGeometryLocation is
+// a response object.
+type SessionDecisionPOAVerificationsPOAParsedAddressRawResultsGeometryLocation struct {
+	Lat float64 `json:"lat"`
+	Lng float64 `json:"lng"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes SessionDecisionPOAVerificationsPOAParsedAddressRawResultsGeometryLocation leniently.
+func (r *SessionDecisionPOAVerificationsPOAParsedAddressRawResultsGeometryLocation) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// SessionDecisionPOAVerificationsPOAParsedAddressRawResultsGeometryViewport is
+// a response object.
+type SessionDecisionPOAVerificationsPOAParsedAddressRawResultsGeometryViewport struct {
+	Northeast SessionDecisionPOAVerificationsPOAParsedAddressRawResultsGeometryViewportNortheast `json:"northeast"`
+	Southwest SessionDecisionPOAVerificationsPOAParsedAddressRawResultsGeometryViewportSouthwest `json:"southwest"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes SessionDecisionPOAVerificationsPOAParsedAddressRawResultsGeometryViewport leniently.
+func (r *SessionDecisionPOAVerificationsPOAParsedAddressRawResultsGeometryViewport) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// SessionDecisionPOAVerificationsPOAParsedAddressRawResultsGeometryViewportNortheast
+// is a response object.
+type SessionDecisionPOAVerificationsPOAParsedAddressRawResultsGeometryViewportNortheast struct {
+	Lat float64 `json:"lat"`
+	Lng float64 `json:"lng"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes SessionDecisionPOAVerificationsPOAParsedAddressRawResultsGeometryViewportNortheast leniently.
+func (r *SessionDecisionPOAVerificationsPOAParsedAddressRawResultsGeometryViewportNortheast) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// SessionDecisionPOAVerificationsPOAParsedAddressRawResultsGeometryViewportSouthwest
+// is a response object.
+type SessionDecisionPOAVerificationsPOAParsedAddressRawResultsGeometryViewportSouthwest struct {
+	Lat float64 `json:"lat"`
+	Lng float64 `json:"lng"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes SessionDecisionPOAVerificationsPOAParsedAddressRawResultsGeometryViewportSouthwest leniently.
+func (r *SessionDecisionPOAVerificationsPOAParsedAddressRawResultsGeometryViewportSouthwest) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// SessionDecisionPOAVerificationsPOAParsedAddressRawResultsNavigationPoints is
+// a response object.
+type SessionDecisionPOAVerificationsPOAParsedAddressRawResultsNavigationPoints struct {
+	Location SessionDecisionPOAVerificationsPOAParsedAddressRawResultsNavigationPointsLocation `json:"location"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes SessionDecisionPOAVerificationsPOAParsedAddressRawResultsNavigationPoints leniently.
+func (r *SessionDecisionPOAVerificationsPOAParsedAddressRawResultsNavigationPoints) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// SessionDecisionPOAVerificationsPOAParsedAddressRawResultsNavigationPointsLocation
+// is a response object.
+type SessionDecisionPOAVerificationsPOAParsedAddressRawResultsNavigationPointsLocation struct {
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes SessionDecisionPOAVerificationsPOAParsedAddressRawResultsNavigationPointsLocation leniently.
+func (r *SessionDecisionPOAVerificationsPOAParsedAddressRawResultsNavigationPointsLocation) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// SessionDecisionPOAVerificationsPOAParsedAddressRawResultsAddressComponents is
+// a response object.
+type SessionDecisionPOAVerificationsPOAParsedAddressRawResultsAddressComponents struct {
+	Types     []string `json:"types"`
+	LongName  string   `json:"long_name"`
+	ShortName string   `json:"short_name"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes SessionDecisionPOAVerificationsPOAParsedAddressRawResultsAddressComponents leniently.
+func (r *SessionDecisionPOAVerificationsPOAParsedAddressRawResultsAddressComponents) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// SessionDecisionPOAVerificationsExpectedDetailsParsedAddress: Expected parsed
+// address details for verification. When the expected address is in Latin
+// script and a Latin-script name exists for the place, `street_1`, `street_2`,
+// `city`, `region` and `formatted_address` come in Latin script; `postal_code`,
+// `country`, coordinates and `raw_results` are unchanged.
+type SessionDecisionPOAVerificationsExpectedDetailsParsedAddress struct {
+	// Type of address (Street, Avenue, etc)
+	AddressType string `json:"address_type"`
+
+	// Primary street address
+	Street1 string `json:"street_1"`
+
+	// Secondary street address
+	Street2 string `json:"street_2"`
+
+	// City name
+	City string `json:"city"`
+
+	// Region or state name
+	Region string `json:"region"`
+
+	// Two-letter country code
+	Country string `json:"country"`
+
+	// Postal code
+	PostalCode string `json:"postal_code"`
+
+	// Whether geocoding confirmed that the expected address exists.
+	IsVerified bool `json:"is_verified"`
+
+	// Geocoded coordinates of the address supplied as `expected_details.address`
+	// when the session was created, not of the address printed on the document.
+	// When the two differ, use `poa_parsed_address.document_location` for the
+	// document.
+	DocumentLocation SessionDecisionPOAVerificationsExpectedDetailsParsedAddressDocumentLocation `json:"document_location"`
+
+	// Canonical geocoded address string.
+	FormattedAddress string `json:"formatted_address"`
+
+	// Raw geocoder result for the address, including coordinates.
+	RawResults SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResults `json:"raw_results"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes SessionDecisionPOAVerificationsExpectedDetailsParsedAddress leniently.
+func (r *SessionDecisionPOAVerificationsExpectedDetailsParsedAddress) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// SessionDecisionPOAVerificationsExpectedDetailsParsedAddressDocumentLocation:
+// Geocoded coordinates of the address supplied as `expected_details.address`
+// when the session was created, not of the address printed on the document.
+// When the two differ, use `poa_parsed_address.document_location` for the
+// document.
+type SessionDecisionPOAVerificationsExpectedDetailsParsedAddressDocumentLocation struct {
+	// Latitude coordinate
+	Latitude float64 `json:"latitude"`
+
+	// Longitude coordinate
+	Longitude float64 `json:"longitude"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes SessionDecisionPOAVerificationsExpectedDetailsParsedAddressDocumentLocation leniently.
+func (r *SessionDecisionPOAVerificationsExpectedDetailsParsedAddressDocumentLocation) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResults: Raw
+// geocoder result for the address, including coordinates.
+type SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResults struct {
+	Types             []string                                                                                 `json:"types"`
+	Geometry          SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsGeometry            `json:"geometry"`
+	PlaceID           string                                                                                   `json:"place_id"`
+	FormattedAddress  string                                                                                   `json:"formatted_address"`
+	NavigationPoints  []SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsNavigationPoints  `json:"navigation_points"`
+	AddressComponents []SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsAddressComponents `json:"address_components"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResults leniently.
+func (r *SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResults) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsGeometry
+// is a response object.
+type SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsGeometry struct {
+	Location     SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsGeometryLocation `json:"location"`
+	Viewport     SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsGeometryViewport `json:"viewport"`
+	LocationType string                                                                                `json:"location_type"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsGeometry leniently.
+func (r *SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsGeometry) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsGeometryLocation
+// is a response object.
+type SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsGeometryLocation struct {
+	Lat float64 `json:"lat"`
+	Lng float64 `json:"lng"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsGeometryLocation leniently.
+func (r *SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsGeometryLocation) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsGeometryViewport
+// is a response object.
+type SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsGeometryViewport struct {
+	Northeast SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsGeometryViewportNortheast `json:"northeast"`
+	Southwest SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsGeometryViewportSouthwest `json:"southwest"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsGeometryViewport leniently.
+func (r *SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsGeometryViewport) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsGeometryViewportNortheast
+// is a response object.
+type SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsGeometryViewportNortheast struct {
+	Lat float64 `json:"lat"`
+	Lng float64 `json:"lng"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsGeometryViewportNortheast leniently.
+func (r *SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsGeometryViewportNortheast) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsGeometryViewportSouthwest
+// is a response object.
+type SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsGeometryViewportSouthwest struct {
+	Lat float64 `json:"lat"`
+	Lng float64 `json:"lng"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsGeometryViewportSouthwest leniently.
+func (r *SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsGeometryViewportSouthwest) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsNavigationPoints
+// is a response object.
+type SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsNavigationPoints struct {
+	Location SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsNavigationPointsLocation `json:"location"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsNavigationPoints leniently.
+func (r *SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsNavigationPoints) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsNavigationPointsLocation
+// is a response object.
+type SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsNavigationPointsLocation struct {
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsNavigationPointsLocation leniently.
+func (r *SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsNavigationPointsLocation) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsAddressComponents
+// is a response object.
+type SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsAddressComponents struct {
+	Types     []string `json:"types"`
+	LongName  string   `json:"long_name"`
+	ShortName string   `json:"short_name"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsAddressComponents leniently.
+func (r *SessionDecisionPOAVerificationsExpectedDetailsParsedAddressRawResultsAddressComponents) UnmarshalJSON(data []byte) error {
 	return unmarshalResponse(data, r, &r.JSON)
 }
 

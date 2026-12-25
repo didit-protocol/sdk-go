@@ -529,7 +529,8 @@ type IDVerificationVerifyResponseIDVerification struct {
 	// Address exactly as printed on the document.
 	Address string `json:"address"`
 
-	// Geocoded, normalized version of `address`.
+	// Geocoded, normalized version of `address`. In Latin script when the address
+	// was read in Latin script and a Latin-script name exists for the place.
 	FormattedAddress string `json:"formatted_address"`
 	PlaceOfBirth     string `json:"place_of_birth"`
 
@@ -557,7 +558,10 @@ type IDVerificationVerifyResponseIDVerification struct {
 	MRZ IDVerificationVerifyResponseIDVerificationMRZ `json:"mrz"`
 
 	// Structured, geocoded breakdown of `address`. `null` when the document carries
-	// no address or it could not be parsed.
+	// no address or it could not be parsed. When the address was read in Latin
+	// script and a Latin-script name exists for the place, `street_1`, `street_2`,
+	// `city`, `region` and `formatted_address` come in Latin script; `postal_code`,
+	// `country`, coordinates and `raw_results` are unchanged.
 	ParsedAddress IDVerificationVerifyResponseIDVerificationParsedAddress `json:"parsed_address"`
 
 	// Empty on a clean approval. Every entry explains one detected risk; entries
@@ -738,7 +742,10 @@ func (r *IDVerificationVerifyResponseIDVerificationMRZ) UnmarshalJSON(data []byt
 
 // IDVerificationVerifyResponseIDVerificationParsedAddress: Structured, geocoded
 // breakdown of `address`. `null` when the document carries no address or it
-// could not be parsed.
+// could not be parsed. When the address was read in Latin script and a
+// Latin-script name exists for the place, `street_1`, `street_2`, `city`,
+// `region` and `formatted_address` come in Latin script; `postal_code`,
+// `country`, coordinates and `raw_results` are unchanged.
 type IDVerificationVerifyResponseIDVerificationParsedAddress struct {
 	Street1 string `json:"street_1"`
 	Street2 string `json:"street_2"`
@@ -750,7 +757,8 @@ type IDVerificationVerifyResponseIDVerificationParsedAddress struct {
 	PostalCode  string `json:"postal_code"`
 	AddressType string `json:"address_type"`
 
-	// Canonical geocoded address string.
+	// Canonical geocoded address string. In Latin script when the address was read
+	// in Latin script and a Latin-script name exists for the place.
 	FormattedAddress string `json:"formatted_address"`
 
 	// Raw geocoding payload (`address_components`, `geometry.location`, `place_id`,
