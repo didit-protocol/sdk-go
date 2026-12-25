@@ -395,24 +395,35 @@ type ProofOfAddressVerifyResponsePOA struct {
 	// `MISSING_ADDRESS_INFORMATION`.
 	POAAddress string `json:"poa_address"`
 
-	// Geocoded, normalized version of `poa_address`.
+	// Geocoded, normalized version of `poa_address`. In Latin script when the
+	// address was read in Latin script and a Latin-script name exists for the
+	// place.
 	POAFormattedAddress string `json:"poa_formatted_address"`
 
 	// Structured, geocoded breakdown of the document address. `null` when the
-	// address could not be parsed.
+	// address could not be parsed. When the address was read in Latin script and a
+	// Latin-script name exists for the place, `street_1`, `street_2`, `city`,
+	// `region` and `formatted_address` come in Latin script; `postal_code`,
+	// `country`, coordinates and `raw_results` are unchanged. `formatted_address`
+	// and `raw_results` are returned only when `save_api_request` is `true`.
 	POAParsedAddress ProofOfAddressVerifyResponsePOAPOAParsedAddress `json:"poa_parsed_address"`
 
 	// Echo of the `expected_address` you sent, or `null`.
 	ExpectedDetailsAddress string `json:"expected_details_address"`
 
 	// Geocoded, normalized version of `expected_address`; `null` when not provided
-	// or not geocodable.
+	// or not geocodable. In Latin script when the expected address is in Latin
+	// script and a Latin-script name exists for the place.
 	ExpectedDetailsFormattedAddress string `json:"expected_details_formatted_address"`
 
 	// Full geocoding result for `expected_address`
 	// (street/city/region/country/postal code plus raw geocoder output and an
-	// `is_verified` flag). `null` when `expected_address` was not provided.
-	ExpectedDetailsParsedAddress map[string]any `json:"expected_details_parsed_address"`
+	// `is_verified` flag). `null` when `expected_address` was not provided. When
+	// the expected address is in Latin script and a Latin-script name exists for
+	// the place, `street_1`, `street_2`, `city`, `region` and `formatted_address`
+	// come in Latin script; `postal_code`, `country`, coordinates and `raw_results`
+	// are unchanged.
+	ExpectedDetailsParsedAddress ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddress `json:"expected_details_parsed_address"`
 
 	// Primary holder name extracted from the document; compared against
 	// `expected_first_name`/`expected_last_name` when provided. `null` declines
@@ -475,7 +486,11 @@ const (
 
 // ProofOfAddressVerifyResponsePOAPOAParsedAddress: Structured, geocoded
 // breakdown of the document address. `null` when the address could not be
-// parsed.
+// parsed. When the address was read in Latin script and a Latin-script name
+// exists for the place, `street_1`, `street_2`, `city`, `region` and
+// `formatted_address` come in Latin script; `postal_code`, `country`,
+// coordinates and `raw_results` are unchanged. `formatted_address` and
+// `raw_results` are returned only when `save_api_request` is `true`.
 type ProofOfAddressVerifyResponsePOAPOAParsedAddress struct {
 	Street1 string `json:"street_1"`
 	Street2 string `json:"street_2"`
@@ -488,6 +503,14 @@ type ProofOfAddressVerifyResponsePOAPOAParsedAddress struct {
 
 	// Geocoded coordinates of the document address.
 	DocumentLocation ProofOfAddressVerifyResponsePOAPOAParsedAddressDocumentLocation `json:"document_location"`
+
+	// Canonical geocoded address string. Returned only when `save_api_request` is
+	// `true`.
+	FormattedAddress string `json:"formatted_address"`
+
+	// Raw geocoder result for the address, including coordinates. Returned only
+	// when `save_api_request` is `true`.
+	RawResults ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResults `json:"raw_results"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
@@ -512,6 +535,364 @@ type ProofOfAddressVerifyResponsePOAPOAParsedAddressDocumentLocation struct {
 
 // UnmarshalJSON decodes ProofOfAddressVerifyResponsePOAPOAParsedAddressDocumentLocation leniently.
 func (r *ProofOfAddressVerifyResponsePOAPOAParsedAddressDocumentLocation) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResults: Raw geocoder
+// result for the address, including coordinates. Returned only when
+// `save_api_request` is `true`.
+type ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResults struct {
+	Types             []string                                                                     `json:"types"`
+	Geometry          ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsGeometry            `json:"geometry"`
+	PlaceID           string                                                                       `json:"place_id"`
+	FormattedAddress  string                                                                       `json:"formatted_address"`
+	NavigationPoints  []ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsNavigationPoints  `json:"navigation_points"`
+	AddressComponents []ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsAddressComponents `json:"address_components"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResults leniently.
+func (r *ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResults) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsGeometry is a
+// response object.
+type ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsGeometry struct {
+	Location     ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsGeometryLocation `json:"location"`
+	Viewport     ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsGeometryViewport `json:"viewport"`
+	LocationType string                                                                    `json:"location_type"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsGeometry leniently.
+func (r *ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsGeometry) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsGeometryLocation is
+// a response object.
+type ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsGeometryLocation struct {
+	Lat float64 `json:"lat"`
+	Lng float64 `json:"lng"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsGeometryLocation leniently.
+func (r *ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsGeometryLocation) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsGeometryViewport is
+// a response object.
+type ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsGeometryViewport struct {
+	Northeast ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsGeometryViewportNortheast `json:"northeast"`
+	Southwest ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsGeometryViewportSouthwest `json:"southwest"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsGeometryViewport leniently.
+func (r *ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsGeometryViewport) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsGeometryViewportNortheast
+// is a response object.
+type ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsGeometryViewportNortheast struct {
+	Lat float64 `json:"lat"`
+	Lng float64 `json:"lng"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsGeometryViewportNortheast leniently.
+func (r *ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsGeometryViewportNortheast) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsGeometryViewportSouthwest
+// is a response object.
+type ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsGeometryViewportSouthwest struct {
+	Lat float64 `json:"lat"`
+	Lng float64 `json:"lng"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsGeometryViewportSouthwest leniently.
+func (r *ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsGeometryViewportSouthwest) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsNavigationPoints is
+// a response object.
+type ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsNavigationPoints struct {
+	Location ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsNavigationPointsLocation `json:"location"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsNavigationPoints leniently.
+func (r *ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsNavigationPoints) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsNavigationPointsLocation
+// is a response object.
+type ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsNavigationPointsLocation struct {
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsNavigationPointsLocation leniently.
+func (r *ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsNavigationPointsLocation) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsAddressComponents is
+// a response object.
+type ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsAddressComponents struct {
+	Types     []string `json:"types"`
+	LongName  string   `json:"long_name"`
+	ShortName string   `json:"short_name"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsAddressComponents leniently.
+func (r *ProofOfAddressVerifyResponsePOAPOAParsedAddressRawResultsAddressComponents) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddress: Full geocoding
+// result for `expected_address` (street/city/region/country/postal code plus
+// raw geocoder output and an `is_verified` flag). `null` when
+// `expected_address` was not provided. When the expected address is in Latin
+// script and a Latin-script name exists for the place, `street_1`, `street_2`,
+// `city`, `region` and `formatted_address` come in Latin script; `postal_code`,
+// `country`, coordinates and `raw_results` are unchanged.
+type ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddress struct {
+	Street1 string `json:"street_1"`
+	Street2 string `json:"street_2"`
+	City    string `json:"city"`
+	Region  string `json:"region"`
+
+	// ISO 3166-1 alpha-2 country code.
+	Country    string `json:"country"`
+	PostalCode string `json:"postal_code"`
+
+	// Whether geocoding confirmed that the expected address exists.
+	IsVerified bool `json:"is_verified"`
+
+	// Geocoded coordinates of the supplied `expected_address`, not of the address
+	// printed on the document. When the two differ, use
+	// `poa_parsed_address.document_location` for the document.
+	DocumentLocation ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressDocumentLocation `json:"document_location"`
+
+	// Canonical geocoded address string.
+	FormattedAddress string `json:"formatted_address"`
+
+	// Raw geocoder result for the address, including coordinates.
+	RawResults ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResults `json:"raw_results"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddress leniently.
+func (r *ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddress) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressDocumentLocation:
+// Geocoded coordinates of the supplied `expected_address`, not of the address
+// printed on the document. When the two differ, use
+// `poa_parsed_address.document_location` for the document.
+type ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressDocumentLocation struct {
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressDocumentLocation leniently.
+func (r *ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressDocumentLocation) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResults: Raw
+// geocoder result for the address, including coordinates.
+type ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResults struct {
+	Types             []string                                                                                 `json:"types"`
+	Geometry          ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsGeometry            `json:"geometry"`
+	PlaceID           string                                                                                   `json:"place_id"`
+	FormattedAddress  string                                                                                   `json:"formatted_address"`
+	NavigationPoints  []ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsNavigationPoints  `json:"navigation_points"`
+	AddressComponents []ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsAddressComponents `json:"address_components"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResults leniently.
+func (r *ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResults) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsGeometry
+// is a response object.
+type ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsGeometry struct {
+	Location     ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsGeometryLocation `json:"location"`
+	Viewport     ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsGeometryViewport `json:"viewport"`
+	LocationType string                                                                                `json:"location_type"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsGeometry leniently.
+func (r *ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsGeometry) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsGeometryLocation
+// is a response object.
+type ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsGeometryLocation struct {
+	Lat float64 `json:"lat"`
+	Lng float64 `json:"lng"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsGeometryLocation leniently.
+func (r *ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsGeometryLocation) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsGeometryViewport
+// is a response object.
+type ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsGeometryViewport struct {
+	Northeast ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsGeometryViewportNortheast `json:"northeast"`
+	Southwest ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsGeometryViewportSouthwest `json:"southwest"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsGeometryViewport leniently.
+func (r *ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsGeometryViewport) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsGeometryViewportNortheast
+// is a response object.
+type ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsGeometryViewportNortheast struct {
+	Lat float64 `json:"lat"`
+	Lng float64 `json:"lng"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsGeometryViewportNortheast leniently.
+func (r *ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsGeometryViewportNortheast) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsGeometryViewportSouthwest
+// is a response object.
+type ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsGeometryViewportSouthwest struct {
+	Lat float64 `json:"lat"`
+	Lng float64 `json:"lng"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsGeometryViewportSouthwest leniently.
+func (r *ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsGeometryViewportSouthwest) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsNavigationPoints
+// is a response object.
+type ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsNavigationPoints struct {
+	Location ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsNavigationPointsLocation `json:"location"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsNavigationPoints leniently.
+func (r *ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsNavigationPoints) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsNavigationPointsLocation
+// is a response object.
+type ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsNavigationPointsLocation struct {
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsNavigationPointsLocation leniently.
+func (r *ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsNavigationPointsLocation) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsAddressComponents
+// is a response object.
+type ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsAddressComponents struct {
+	Types     []string `json:"types"`
+	LongName  string   `json:"long_name"`
+	ShortName string   `json:"short_name"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsAddressComponents leniently.
+func (r *ProofOfAddressVerifyResponsePOAExpectedDetailsParsedAddressRawResultsAddressComponents) UnmarshalJSON(data []byte) error {
 	return unmarshalResponse(data, r, &r.JSON)
 }
 
