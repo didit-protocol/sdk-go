@@ -22,6 +22,7 @@ func TestAnalyticsRetrieve(t *testing.T) {
 	params.Tag = didit.String("value")
 	params.TransactionType = didit.String("finance")
 	params.ActionType = didit.String("withdrawal")
+	params.CurrencyType = didit.String("crypto")
 	res, err := client.Analytics.Retrieve(context.Background(), params)
 	if err != nil {
 		t.Fatal(err)
@@ -29,7 +30,7 @@ func TestAnalyticsRetrieve(t *testing.T) {
 	req := mock.single(t)
 	req.expect(t, "GET", "/v3/organization/org-test/application/app-test/analytics/")
 	req.expectAPIKey(t)
-	req.expectQuery(t, map[string]string{"action_type": "withdrawal", "branch_path_ids": "default", "end_date": "2026-10-15", "scope": "home", "start_date": "2026-10-01", "tag": "value", "transaction_type": "finance", "versions": "3,4", "widget_keys": "tx_count_total,tx_count_daily", "workflow_ids": "33333333-4444-5555-6666-777777777777"})
+	req.expectQuery(t, map[string]string{"action_type": "withdrawal", "branch_path_ids": "default", "currency_type": "crypto", "end_date": "2026-10-15", "scope": "home", "start_date": "2026-10-01", "tag": "value", "transaction_type": "finance", "versions": "3,4", "widget_keys": "tx_count_total,tx_count_daily", "workflow_ids": "33333333-4444-5555-6666-777777777777"})
 	expectFields(t, res.JSON, []string{"data_points", "request_breakdown", "previous_data_points", "previous_request_breakdown", "conversion_rate", "location_stats", "demographic_stats", "device_details", "workflow_funnel_stats", "verification_time_stats", "resubmission_stats", "warning_stats", "original_status_stats", "grouping_mode", "demographic_time_series", "device_time_series", "verification_time_time_series", "resubmission_time_series", "original_status_time_series"})
 }
 
