@@ -24,8 +24,10 @@ type MonitoringEventsService struct {
 // IP-enriched once per unique public address, and evaluated by your real-time
 // event rules before the response returns; cross-subject and long-window rules
 // run asynchronously (`correlation_pending: true`), and in a sandbox
-// application no rules run. `event_id` is the idempotency key: the same
-// `event_id` with the same `event_category`, `action_type`, `occurred_at`,
+// application no rules run. Sandbox events use stored IP data without fetching
+// or refreshing it. If the address is unknown, Didit accepts the event without
+// IP enrichment. `event_id` is the idempotency key: the same `event_id` with
+// the same `event_category`, `action_type`, `occurred_at`,
 // `subject.vendor_data` and `payload` returns `200` with `idempotent_replay:
 // true` and the stored outcome (other envelope fields are not compared), while
 // different values return `409`. Event ingestion is on by default for every
