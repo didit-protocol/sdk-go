@@ -135,6 +135,17 @@ type AnalyticsRetrieveParams struct {
 
 	// Transaction widgets only: comma-separated action types (case-insensitive).
 	ActionType Opt[string] `json:"-" query:"action_type"`
+
+	// Transaction widgets only: comma-separated currency kinds, `fiat` or `crypto`
+	// (case-insensitive). `crypto` matches finance transactions sent with
+	// `currency_kind: crypto`; `fiat` matches every other finance transaction,
+	// including those sent without a currency kind. When `transaction_type` selects
+	// `finance` together with other types, `currency_type` narrows only the finance
+	// transactions and the other types keep all theirs. In every other case it
+	// applies to all selected types (every type when `transaction_type` is
+	// omitted), so send `transaction_type=finance` to count finance transactions
+	// only. Unknown values match no finance transaction.
+	CurrencyType Opt[string] `json:"-" query:"currency_type"`
 }
 
 // MarshalJSON encodes the fields that are set.
