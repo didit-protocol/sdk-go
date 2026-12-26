@@ -581,13 +581,13 @@ func coerceScalar(raw json.RawMessage, v reflect.Value) bool {
 			v.SetInt(n)
 			return true
 		}
-		if f, err := strconv.ParseFloat(text, 64); err == nil && f == float64(int64(f)) && !v.OverflowInt(int64(f)) {
-			v.SetInt(int64(f))
+		if n, ok := parseExactInt64(text); ok && !v.OverflowInt(n) {
+			v.SetInt(n)
 			return true
 		}
 	case reflect.Float32, reflect.Float64:
 		if isString {
-			if f, err := strconv.ParseFloat(strings.TrimSpace(s), 64); err == nil {
+			if f, err := strconv.ParseFloat(strings.TrimSpace(s), 64); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) && !v.OverflowFloat(f) {
 				v.SetFloat(f)
 				return true
 			}
@@ -601,6 +601,141 @@ func coerceScalar(raw json.RawMessage, v reflect.Value) bool {
 		}
 	}
 	return false
+}
+
+// parseExactInt64 parses a decimal number string with an optional fraction
+// and base-10 exponent into an exact int64. It succeeds only when the syntax
+// is a valid decimal number, the mathematical value is an exact integer, and
+// it fits in int64.
+func parseExactInt64(s string) (int64, bool) {
+	n := len(s)
+	if n == 0 {
+		return 0, false
+	}
+	i := 0
+	neg := false
+	switch s[i] {
+	case '-':
+		neg = true
+		i++
+	case '+':
+		i++
+	}
+
+	intStart := i
+	for i < n && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	intPart := s[intStart:i]
+
+	var fracPart string
+	if i < n && s[i] == '.' {
+		i++
+		fracStart := i
+		for i < n && s[i] >= '0' && s[i] <= '9' {
+			i++
+		}
+		fracPart = s[fracStart:i]
+	}
+
+	if len(intPart) == 0 && len(fracPart) == 0 {
+		return 0, false
+	}
+
+	var exp int64
+	if i < n && (s[i] == 'e' || s[i] == 'E') {
+		i++
+		expNeg := false
+		if i < n && (s[i] == '-' || s[i] == '+') {
+			expNeg = s[i] == '-'
+			i++
+		}
+		expStart := i
+		// Saturate exponent magnitude past len(s)+32: |scale0| <= len(s), so any
+		// larger positive exponent guarantees overflow and any larger negative
+		// exponent guarantees a fractional value for non-zero significands.
+		limit := int64(n) + 32
+		var expMag int64
+		for i < n && s[i] >= '0' && s[i] <= '9' {
+			if expMag < limit {
+				expMag = expMag*10 + int64(s[i]-'0')
+				if expMag > limit {
+					expMag = limit
+				}
+			}
+			i++
+		}
+		if i == expStart {
+			return 0, false
+		}
+		if expNeg {
+			exp = -expMag
+		} else {
+			exp = expMag
+		}
+	}
+
+	if i != n {
+		return 0, false
+	}
+
+	first := -1
+	last := -1
+	for idx := 0; idx < len(intPart); idx++ {
+		if intPart[idx] != '0' {
+			if first == -1 {
+				first = idx
+			}
+			last = idx
+		}
+	}
+	for idx := 0; idx < len(fracPart); idx++ {
+		if fracPart[idx] != '0' {
+			pos := len(intPart) + idx
+			if first == -1 {
+				first = pos
+			}
+			last = pos
+		}
+	}
+	if first == -1 {
+		return 0, true
+	}
+
+	sigLen := int64(last - first + 1)
+	scale := int64(len(intPart)) - 1 - int64(last) + exp
+	if scale < 0 || sigLen > 19 || scale > 19-sigLen {
+		return 0, false
+	}
+
+	var u uint64
+	for pos := first; pos <= last; pos++ {
+		var d byte
+		if pos < len(intPart) {
+			d = intPart[pos]
+		} else {
+			d = fracPart[pos-len(intPart)]
+		}
+		u = u*10 + uint64(d-'0')
+	}
+	for k := int64(0); k < scale; k++ {
+		u *= 10
+	}
+
+	if neg {
+		const maxNeg uint64 = 1 << 63
+		if u > maxNeg {
+			return 0, false
+		}
+		if u == maxNeg {
+			return math.MinInt64, true
+		}
+		return -int64(u), true
+	}
+	if u > math.MaxInt64 {
+		return 0, false
+	}
+	return int64(u), true
 }
 
 var timeLayouts = []string{
