@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -770,6 +771,176 @@ func TestAutoPagingLongRedirectsCycleAndRetainedPage(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAutoPagingCopiedIteratorIndependentHistory(t *testing.T) {
+	newClient := func(page3Next string) (*didit.Client, *atomic.Int64) {
+		var requests atomic.Int64
+		transport := pageRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+			requests.Add(1)
+			var body string
+			switch req.URL.Query().Get("offset") {
+			case "":
+				body = `{"count":3,"next":"/v3/sessions/?offset=1","previous":null,"results":[{"session_id":"p1"}]}`
+			case "1":
+				body = `{"count":3,"next":"/v3/sessions/?offset=2","previous":null,"results":[{"session_id":"p2"}]}`
+			case "2":
+				if page3Next == "" {
+					body = `{"count":3,"next":null,"previous":null,"results":[{"session_id":"p3"}]}`
+				} else {
+					body = fmt.Sprintf(`{"count":3,"next":%q,"previous":null,"results":[{"session_id":"p3"}]}`, page3Next)
+				}
+			default:
+				return nil, fmt.Errorf("unexpected URL %s", req.URL)
+			}
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Status:     "200 OK",
+				Header:     http.Header{"Content-Type": {"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(body)),
+				Request:    req,
+			}, nil
+		})
+		return didit.NewClient(
+			option.WithAPIKey(testAPIKey),
+			option.WithBaseURL(testBaseURL),
+			option.WithHTTPClient(&http.Client{Transport: transport}),
+			option.WithMaxRetries(0),
+		), &requests
+	}
+
+	advanceToPage2 := func(t *testing.T, client *didit.Client) *didit.PageIterator[didit.SessionsListResponseResults] {
+		t.Helper()
+		it := client.Sessions.ListAutoPaging(context.Background(), didit.SessionsListParams{})
+		if !it.Next() || it.Current().SessionID != "p1" {
+			t.Fatalf("page 1: cur=%+v err=%v", it.Current(), it.Err())
+		}
+		if !it.Next() || it.Current().SessionID != "p2" {
+			t.Fatalf("page 2: cur=%+v err=%v", it.Current(), it.Err())
+		}
+		return it
+	}
+
+	advancePage3ToEnd := func(t *testing.T, label string, it *didit.PageIterator[didit.SessionsListResponseResults]) {
+		t.Helper()
+		if !it.Next() || it.Current().SessionID != "p3" {
+			t.Fatalf("%s page 3: cur=%+v err=%v", label, it.Current(), it.Err())
+		}
+		if it.Next() {
+			t.Fatalf("%s expected end after page 3, got %+v", label, it.Current())
+		}
+		if err := it.Err(); err != nil {
+			t.Fatalf("%s err = %v", label, err)
+		}
+	}
+
+	t.Run("original advances before copy", func(t *testing.T) {
+		client, requests := newClient("")
+		it := advanceToPage2(t, client)
+		fork := *it
+		advancePage3ToEnd(t, "original", it)
+		advancePage3ToEnd(t, "fork", &fork)
+		if got := requests.Load(); got != 4 {
+			t.Fatalf("requests = %d, want 4", got)
+		}
+	})
+
+	t.Run("copy advances before original", func(t *testing.T) {
+		client, requests := newClient("")
+		it := advanceToPage2(t, client)
+		fork := *it
+		advancePage3ToEnd(t, "fork", &fork)
+		advancePage3ToEnd(t, "original", it)
+		if got := requests.Load(); got != 4 {
+			t.Fatalf("requests = %d, want 4", got)
+		}
+	})
+
+	t.Run("restoring saved copy into original variable", func(t *testing.T) {
+		client, requests := newClient("")
+		it := advanceToPage2(t, client)
+		saved := *it
+		advancePage3ToEnd(t, "original", it)
+		*it = saved
+		advancePage3ToEnd(t, "restored", it)
+		if got := requests.Load(); got != 4 {
+			t.Fatalf("requests = %d, want 4", got)
+		}
+	})
+
+	t.Run("copied iterator still rejects cycle to pre-fork pages", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			cycleLink string
+			copyFirst bool
+		}{
+			{"cycle to page 1, original first", "https://verification.test/v3/sessions/", false},
+			{"cycle to page 2, copy first", "/v3/sessions/?offset=1", true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				client, requests := newClient(tc.cycleLink)
+				it := advanceToPage2(t, client)
+				fork := *it
+
+				advanceToCycle := func(label string, iter *didit.PageIterator[didit.SessionsListResponseResults]) {
+					if !iter.Next() || iter.Current().SessionID != "p3" {
+						t.Fatalf("%s page 3: cur=%+v err=%v", label, iter.Current(), iter.Err())
+					}
+					if iter.Next() {
+						t.Fatalf("%s expected cycle error after page 3, got %+v", label, iter.Current())
+					}
+					var ue *didit.UnexpectedResponseError
+					if !errors.As(iter.Err(), &ue) || !strings.Contains(ue.Error(), "already fetched") {
+						t.Fatalf("%s err = %v, want cycle error", label, iter.Err())
+					}
+				}
+
+				if tc.copyFirst {
+					advanceToCycle("fork", &fork)
+					advanceToCycle("original", it)
+				} else {
+					advanceToCycle("original", it)
+					advanceToCycle("fork", &fork)
+				}
+				if got := requests.Load(); got != 4 {
+					t.Fatalf("requests = %d, want 4", got)
+				}
+			})
+		}
+	})
+
+	t.Run("concurrent original and copy advancement", func(t *testing.T) {
+		client, requests := newClient("")
+		it := advanceToPage2(t, client)
+		fork := *it
+		var wg sync.WaitGroup
+		wg.Add(2)
+		errs := make(chan error, 2)
+		run := func(label string, iter *didit.PageIterator[didit.SessionsListResponseResults]) {
+			defer wg.Done()
+			if !iter.Next() || iter.Current().SessionID != "p3" {
+				errs <- fmt.Errorf("%s page 3: cur=%+v err=%v", label, iter.Current(), iter.Err())
+				return
+			}
+			if iter.Next() {
+				errs <- fmt.Errorf("%s expected end after page 3, got %+v", label, iter.Current())
+				return
+			}
+			if err := iter.Err(); err != nil {
+				errs <- fmt.Errorf("%s err = %v", label, err)
+			}
+		}
+		go run("original", it)
+		go run("fork", &fork)
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			t.Fatal(err)
+		}
+		if got := requests.Load(); got != 4 {
+			t.Fatalf("requests = %d, want 4", got)
+		}
+	})
 }
 
 func BenchmarkAutoPaging10000Pages(b *testing.B) {

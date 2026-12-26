@@ -170,11 +170,29 @@ type PageIterator[T any] struct {
 	ctx     context.Context
 	first   func() (*Page[T], error)
 	page    *Page[T]
-	visited map[string]struct{}
+	visited *pageVisited[T]
 	index   int
 	cur     T
 	err     error
 	done    bool
+}
+
+type pageVisited[T any] struct {
+	owner *PageIterator[T]
+	head  *pageHistory
+	keys  map[string]struct{}
+}
+
+func newPageVisited[T any](owner *PageIterator[T], fetched *pageHistory) *pageVisited[T] {
+	keys := make(map[string]struct{})
+	for h := fetched; h != nil; h = h.parent {
+		keys[h.key] = struct{}{}
+	}
+	return &pageVisited[T]{
+		owner: owner,
+		head:  fetched,
+		keys:  keys,
+	}
 }
 
 func newPageIterator[T any](ctx context.Context, first func() (*Page[T], error)) *PageIterator[T] {
@@ -200,13 +218,14 @@ func (it *PageIterator[T]) Next() bool {
 			it.cur = it.page.Results[it.index]
 			return true
 		}
-		if it.visited == nil && it.page.HasNextPage() && it.page.client != nil {
-			it.visited = make(map[string]struct{})
-			for h := it.page.fetched; h != nil; h = h.parent {
-				it.visited[h.key] = struct{}{}
+		var visited map[string]struct{}
+		if it.page.HasNextPage() && it.page.client != nil {
+			if it.visited == nil || it.visited.owner != it || it.visited.head != it.page.fetched {
+				it.visited = newPageVisited(it, it.page.fetched)
 			}
+			visited = it.visited.keys
 		}
-		next, err := it.page.nextPage(it.ctx, it.visited)
+		next, err := it.page.nextPage(it.ctx, visited)
 		if err != nil {
 			it.err = err
 			it.visited = nil
@@ -219,6 +238,7 @@ func (it *PageIterator[T]) Next() bool {
 			return false
 		}
 		it.page = next
+		it.visited.head = next.fetched
 		it.index = -1
 	}
 }
