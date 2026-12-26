@@ -390,11 +390,11 @@ func TestCoerceExactIntegers(t *testing.T) {
 			N int64 `json:"n"`
 		}
 		cases := []struct {
-			name        string
-			token       string
-			quotedOnly  bool
-			want        int64
-			wantState   FieldState
+			name       string
+			token      string
+			quotedOnly bool
+			want       int64
+			wantState  FieldState
 		}{
 			{name: "2^53-1 decimal", token: "9007199254740991.0", want: 9007199254740991, wantState: FieldPresent},
 			{name: "2^53 decimal", token: "9007199254740992.0", want: 9007199254740992, wantState: FieldPresent},
