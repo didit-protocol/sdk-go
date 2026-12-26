@@ -6184,7 +6184,9 @@ type SessionDecisionIDVerificationsParsedAddress struct {
 	Street1  string `json:"street_1"`
 	Street2  string `json:"street_2"`
 
-	// Whether the address has been verified
+	// Whether geocoding matched the address. `true` does not confirm the street: a
+	// partial match can also return `true`, with a `street_1` that differs from the
+	// address given.
 	IsVerified       bool                                                        `json:"is_verified"`
 	PostalCode       string                                                      `json:"postal_code"`
 	RawResults       SessionDecisionIDVerificationsParsedAddressRawResults       `json:"raw_results"`
@@ -8992,7 +8994,9 @@ type SessionDecisionPOAVerificationsExpectedDetailsParsedAddress struct {
 	// Postal code
 	PostalCode string `json:"postal_code"`
 
-	// Whether geocoding confirmed that the expected address exists.
+	// Whether geocoding matched the address. `true` does not confirm the street: a
+	// partial match can also return `true`, with a `street_1` that differs from the
+	// address given.
 	IsVerified bool `json:"is_verified"`
 
 	// Geocoded coordinates of the address supplied as `expected_details.address`
