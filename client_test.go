@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -939,6 +940,230 @@ func TestAutoPagingCopiedIteratorIndependentHistory(t *testing.T) {
 		}
 		if got := requests.Load(); got != 4 {
 			t.Fatalf("requests = %d, want 4", got)
+		}
+	})
+}
+
+func TestAutoPagingSavedCopyDoesNotRetainOriginalOrSubsequentHistory(t *testing.T) {
+	waitForCollected := func(t *testing.T, label string, ch <-chan struct{}) {
+		t.Helper()
+		for i := 0; i < 40; i++ {
+			runtime.GC()
+			select {
+			case <-ch:
+				return
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+		t.Fatalf("%s was still retained by saved iterator copy after GC", label)
+	}
+
+	newPaddedClient := func(totalPages, padBytes int, cycleOnLast bool) *didit.Client {
+		pad := strings.Repeat("x", padBytes)
+		transport := pageRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+			idx := 0
+			if raw := req.URL.Query().Get("offset"); raw != "" {
+				var err error
+				idx, err = strconv.Atoi(raw)
+				if err != nil {
+					return nil, err
+				}
+			}
+			var nextField string
+			switch {
+			case idx < totalPages-1:
+				nextField = fmt.Sprintf(`"/v3/sessions/?offset=%d&pad=%s"`, idx+1, pad)
+			case cycleOnLast:
+				nextField = `"/v3/sessions/?offset=1&pad=` + pad + `"`
+			default:
+				nextField = "null"
+			}
+			body := fmt.Sprintf(`{"count":%d,"next":%s,"previous":null,"results":[{"session_id":"p-%d"}]}`, totalPages, nextField, idx)
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Status:     "200 OK",
+				Header:     http.Header{"Content-Type": {"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(body)),
+				Request:    req,
+			}, nil
+		})
+		return didit.NewClient(
+			option.WithAPIKey(testAPIKey),
+			option.WithBaseURL(testBaseURL),
+			option.WithHTTPClient(&http.Client{Transport: transport}),
+			option.WithMaxRetries(0),
+		)
+	}
+
+	t.Run("exhausted original releases iterator, final page, and subsequent URL keys", func(t *testing.T) {
+		const totalPages = 500
+		const padBytes = 32 * 1024
+		client := newPaddedClient(totalPages, padBytes, false)
+
+		runtime.GC()
+		var before runtime.MemStats
+		runtime.ReadMemStats(&before)
+
+		origCollected := make(chan struct{})
+		lastPageCollected := make(chan struct{})
+
+		runOriginal := func() didit.PageIterator[didit.SessionsListResponseResults] {
+			it := client.Sessions.ListAutoPaging(context.Background(), didit.SessionsListParams{})
+			runtime.SetFinalizer(it, func(*didit.PageIterator[didit.SessionsListResponseResults]) {
+				close(origCollected)
+			})
+
+			var saved didit.PageIterator[didit.SessionsListResponseResults]
+			seen := 0
+			for it.Next() {
+				if seen == 1 {
+					saved = *it
+				}
+				if seen == totalPages-1 {
+					lastPage := it.Page()
+					runtime.SetFinalizer(lastPage, func(*didit.Page[didit.SessionsListResponseResults]) {
+						close(lastPageCollected)
+					})
+				}
+				seen++
+			}
+			if err := it.Err(); err != nil {
+				t.Fatalf("original err = %v", err)
+			}
+			if seen != totalPages {
+				t.Fatalf("original items = %d, want %d", seen, totalPages)
+			}
+			return saved
+		}
+
+		saved := runOriginal()
+
+		waitForCollected(t, "original iterator", origCollected)
+		waitForCollected(t, "final page", lastPageCollected)
+
+		runtime.GC()
+		runtime.GC()
+		var after runtime.MemStats
+		runtime.ReadMemStats(&after)
+		const maxRetained = 8 * 1024 * 1024
+		if after.HeapAlloc > before.HeapAlloc+maxRetained {
+			t.Fatalf("saved copy retained too much heap after original finished: before=%d after=%d delta=%d", before.HeapAlloc, after.HeapAlloc, after.HeapAlloc-before.HeapAlloc)
+		}
+
+		// Saved copy remains valid and can advance from page 2 to the end.
+		rem := 0
+		for saved.Next() {
+			wantID := fmt.Sprintf("p-%d", rem+2)
+			if got := saved.Current().SessionID; got != wantID {
+				t.Fatalf("saved item %d = %q, want %q", rem, got, wantID)
+			}
+			rem++
+		}
+		if err := saved.Err(); err != nil {
+			t.Fatalf("saved err = %v", err)
+		}
+		if rem != totalPages-2 {
+			t.Fatalf("saved remaining items = %d, want %d", rem, totalPages-2)
+		}
+	})
+
+	t.Run("mid-stream discarded original releases iterator and later page", func(t *testing.T) {
+		const totalPages = 50
+		client := newPaddedClient(totalPages, 256, false)
+
+		origCollected := make(chan struct{})
+		laterPageCollected := make(chan struct{})
+
+		runOriginal := func() didit.PageIterator[didit.SessionsListResponseResults] {
+			it := client.Sessions.ListAutoPaging(context.Background(), didit.SessionsListParams{})
+			runtime.SetFinalizer(it, func(*didit.PageIterator[didit.SessionsListResponseResults]) {
+				close(origCollected)
+			})
+
+			var saved didit.PageIterator[didit.SessionsListResponseResults]
+			for seen := 0; seen < 25 && it.Next(); seen++ {
+				if seen == 1 {
+					saved = *it
+				}
+				if seen == 24 {
+					laterPage := it.Page()
+					runtime.SetFinalizer(laterPage, func(*didit.Page[didit.SessionsListResponseResults]) {
+						close(laterPageCollected)
+					})
+				}
+			}
+			if err := it.Err(); err != nil {
+				t.Fatalf("original err = %v", err)
+			}
+			return saved
+		}
+
+		saved := runOriginal()
+
+		waitForCollected(t, "original iterator", origCollected)
+		waitForCollected(t, "later page", laterPageCollected)
+
+		rem := 0
+		for saved.Next() {
+			rem++
+		}
+		if err := saved.Err(); err != nil {
+			t.Fatalf("saved err = %v", err)
+		}
+		if rem != totalPages-2 {
+			t.Fatalf("saved remaining items = %d, want %d", rem, totalPages-2)
+		}
+	})
+
+	t.Run("errored original releases iterator and failing page", func(t *testing.T) {
+		const totalPages = 4
+		client := newPaddedClient(totalPages, 256, true)
+
+		origCollected := make(chan struct{})
+		lastPageCollected := make(chan struct{})
+
+		runOriginal := func() didit.PageIterator[didit.SessionsListResponseResults] {
+			it := client.Sessions.ListAutoPaging(context.Background(), didit.SessionsListParams{})
+			runtime.SetFinalizer(it, func(*didit.PageIterator[didit.SessionsListResponseResults]) {
+				close(origCollected)
+			})
+
+			var saved didit.PageIterator[didit.SessionsListResponseResults]
+			seen := 0
+			for it.Next() {
+				if seen == 1 {
+					saved = *it
+				}
+				if seen == totalPages-1 {
+					lastPage := it.Page()
+					runtime.SetFinalizer(lastPage, func(*didit.Page[didit.SessionsListResponseResults]) {
+						close(lastPageCollected)
+					})
+				}
+				seen++
+			}
+			var ue *didit.UnexpectedResponseError
+			if !errors.As(it.Err(), &ue) || !strings.Contains(ue.Error(), "already fetched") {
+				t.Fatalf("original err = %v, want cycle error", it.Err())
+			}
+			return saved
+		}
+
+		saved := runOriginal()
+
+		waitForCollected(t, "original iterator", origCollected)
+		waitForCollected(t, "failing page", lastPageCollected)
+
+		rem := 0
+		for saved.Next() {
+			rem++
+		}
+		var ue *didit.UnexpectedResponseError
+		if !errors.As(saved.Err(), &ue) || !strings.Contains(ue.Error(), "already fetched") {
+			t.Fatalf("saved err = %v, want cycle error", saved.Err())
+		}
+		if rem != totalPages-2 {
+			t.Fatalf("saved remaining items = %d, want %d", rem, totalPages-2)
 		}
 	})
 }
