@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -624,6 +626,196 @@ func TestGetNextPageTwiceIsNotACycle(t *testing.T) {
 	}
 	if len(m.all()) != 3 {
 		t.Fatalf("requests = %d", len(m.all()))
+	}
+}
+
+type pageRoundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f pageRoundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func TestAutoPagingLongRedirectsCycleAndRetainedPage(t *testing.T) {
+	const totalPages = 1000
+	const redirectStep = 100
+	const retainedIndex = 100
+
+	for _, tc := range []struct {
+		name      string
+		cycleLink string
+	}{
+		{
+			name:      "canonicalized cycle to requested redirect alias",
+			cycleLink: "HTTPS://Verification.TEST:443/v3/sessions/?a=1&alias=100&b=2#loop",
+		},
+		{
+			name:      "canonicalized cycle to final redirect target",
+			cycleLink: "HTTPS://Verification.TEST:443/v3/sessions/?m=3&offset=100&z=9#loop",
+		},
+		{
+			name:      "canonicalized cycle to earlier direct page",
+			cycleLink: "HTTPS://Verification.TEST:443/v3/sessions/?m=3&offset=50&z=9#loop",
+		},
+		{
+			name:      "canonicalized cycle to first page",
+			cycleLink: "HTTPS://Verification.TEST:443/v3/sessions/#start",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests atomic.Int64
+			transport := pageRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+				requests.Add(1)
+				q := req.URL.Query()
+				if alias := q.Get("alias"); alias != "" {
+					return &http.Response{
+						StatusCode: http.StatusFound,
+						Status:     "302 Found",
+						Header:     http.Header{"Location": {"/v3/sessions/?offset=" + alias + "&z=9&m=3"}},
+						Body:       io.NopCloser(strings.NewReader("")),
+						Request:    req,
+					}, nil
+				}
+				idx := 0
+				if raw := q.Get("offset"); raw != "" {
+					var err error
+					idx, err = strconv.Atoi(raw)
+					if err != nil {
+						return nil, fmt.Errorf("bad offset %q: %w", raw, err)
+					}
+				}
+				var nextLink string
+				switch {
+				case idx == totalPages-1:
+					nextLink = tc.cycleLink
+				case (idx+1)%redirectStep == 0:
+					nextLink = fmt.Sprintf("/v3/sessions/?alias=%d&b=2&a=1", idx+1)
+				default:
+					nextLink = fmt.Sprintf("/v3/sessions/?offset=%d&z=9&m=3", idx+1)
+				}
+				body := fmt.Sprintf(`{"count":%d,"next":%q,"previous":null,"results":[{"session_id":"s-%d"}]}`, totalPages, nextLink, idx)
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Status:     "200 OK",
+					Header:     http.Header{"Content-Type": {"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(body)),
+					Request:    req,
+				}, nil
+			})
+			client := didit.NewClient(
+				option.WithAPIKey(testAPIKey),
+				option.WithBaseURL(testBaseURL),
+				option.WithHTTPClient(&http.Client{Transport: transport}),
+				option.WithMaxRetries(0),
+			)
+			ctx := context.Background()
+			it := client.Sessions.ListAutoPaging(ctx, didit.SessionsListParams{})
+
+			var retainedMid *didit.Page[didit.SessionsListResponseResults]
+			var retainedLast *didit.Page[didit.SessionsListResponseResults]
+			seen := 0
+			for it.Next() {
+				wantID := "s-" + strconv.Itoa(seen)
+				if got := it.Current().SessionID; got != wantID {
+					t.Fatalf("item %d = %q, want %q", seen, got, wantID)
+				}
+				if seen == retainedIndex {
+					retainedMid = it.Page()
+				}
+				if seen == retainedIndex+100 {
+					// Independent GetNextPage while the iterator is still active must
+					// succeed without disturbing the iterator's visited state.
+					next, err := retainedMid.GetNextPage(ctx)
+					if err != nil || next == nil || len(next.Results) != 1 || next.Results[0].SessionID != "s-101" {
+						t.Fatalf("mid-iteration retainedMid.GetNextPage: page=%+v err=%v", next, err)
+					}
+				}
+				if seen == totalPages-1 {
+					retainedLast = it.Page()
+				}
+				seen++
+			}
+			var ue *didit.UnexpectedResponseError
+			if !errors.As(it.Err(), &ue) || !strings.Contains(ue.Error(), "already fetched") {
+				t.Fatalf("err = %v, want cycle UnexpectedResponseError", it.Err())
+			}
+			if seen != totalPages {
+				t.Fatalf("items = %d, want %d", seen, totalPages)
+			}
+			expectedRedirects := (totalPages - 1) / redirectStep
+			wantReqs := int64(totalPages + expectedRedirects + 1)
+			if got := requests.Load(); got != wantReqs {
+				t.Fatalf("requests = %d, want %d", got, wantReqs)
+			}
+			if retainedMid == nil || retainedLast == nil {
+				t.Fatal("failed to retain iterator pages")
+			}
+
+			// Independent repeated GetNextPage calls on a retained mid-stream page
+			// must both succeed even though the iterator already moved past it.
+			for call := 1; call <= 2; call++ {
+				next, err := retainedMid.GetNextPage(ctx)
+				if err != nil || next == nil || len(next.Results) != 1 || next.Results[0].SessionID != "s-101" {
+					t.Fatalf("retainedMid.GetNextPage call %d: page=%+v err=%v", call, next, err)
+				}
+			}
+			if got := requests.Load(); got != wantReqs+2 {
+				t.Fatalf("requests after retained GetNextPage = %d, want %d", got, wantReqs+2)
+			}
+
+			// The retained final page preserves linked history (including redirect
+			// aliases) and still refuses the canonicalized cycle without fetching.
+			if next, err := retainedLast.GetNextPage(ctx); !errors.As(err, &ue) || !strings.Contains(err.Error(), "already fetched") || next != nil {
+				t.Fatalf("retainedLast.GetNextPage: page=%+v err=%v, want cycle error", next, err)
+			}
+			if got := requests.Load(); got != wantReqs+2 {
+				t.Fatalf("requests after retained cycle check = %d, want %d", got, wantReqs+2)
+			}
+		})
+	}
+}
+
+func BenchmarkAutoPaging10000Pages(b *testing.B) {
+	const totalPages = 10000
+	bodies := make([]string, totalPages)
+	for i := 0; i < totalPages; i++ {
+		if i < totalPages-1 {
+			bodies[i] = `{"count":10000,"next":"/v3/sessions/?offset=` + strconv.Itoa(i+1) + `","previous":null,"results":[{"session_id":"s"}]}`
+		} else {
+			bodies[i] = `{"count":10000,"next":null,"previous":null,"results":[{"session_id":"s"}]}`
+		}
+	}
+	transport := pageRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		idx := 0
+		if raw := req.URL.Query().Get("offset"); raw != "" {
+			idx, _ = strconv.Atoi(raw)
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Status:     "200 OK",
+			Header:     http.Header{"Content-Type": {"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(bodies[idx])),
+			Request:    req,
+		}, nil
+	})
+	client := didit.NewClient(
+		option.WithAPIKey(testAPIKey),
+		option.WithBaseURL(testBaseURL),
+		option.WithHTTPClient(&http.Client{Transport: transport}),
+		option.WithMaxRetries(0),
+	)
+	ctx := context.Background()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		it := client.Sessions.ListAutoPaging(ctx, didit.SessionsListParams{})
+		count := 0
+		for it.Next() {
+			count++
+		}
+		if err := it.Err(); err != nil {
+			b.Fatal(err)
+		}
+		if count != totalPages {
+			b.Fatalf("count = %d, want %d", count, totalPages)
+		}
 	}
 }
 
