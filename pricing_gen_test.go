@@ -81,6 +81,21 @@ func TestPricingKYBRegistry(t *testing.T) {
 	_ = res
 }
 
+func TestPricingPhoneLookup(t *testing.T) {
+	client, mock := newMockClient(t, 200, "application/json", `{"basic":{"price_usd":"0.0060","price_eur":"0.0055"},"risk":{"price_usd":"0.0400","price_eur":"0.0369"},"social":{"price_usd":"0.0500","price_eur":"0.0462","add_on_to":"risk","total_price_usd":"0.0900"}}`)
+	var params didit.PricingPhoneLookupParams
+	params.IfNoneMatch = didit.String("value")
+	res, err := client.Pricing.PhoneLookup(context.Background(), params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := mock.single(t)
+	req.expect(t, "GET", "/v3/organization/phone-lookup-pricing/")
+	req.expectNoCredentials(t)
+	req.expectHeader(t, "If-None-Match", "value")
+	expectFields(t, res.JSON, []string{"basic", "risk", "social"})
+}
+
 func TestPricingPhoneVerification(t *testing.T) {
 	client, mock := newMockClient(t, 200, "application/json", `{"ES":{"name":"Spain","channels":{"sms":{"available":true,"price_usd":"0.0482","price_eur":"0.0445"},"whatsapp":{"available":true,"price_usd":"0.0380","price_eur":"0.0351"},"telegram":{"available":true,"price_usd":"0.0300","price_eur":"0.0277"},"viber":{"available":true,"price_usd":"0.0276","price_eur":"0.0255"},"voice":{"available":true,"price_usd":"0.1175","price_eur":"0.1085"}},"messages":{"sms_per_segment":{"price_usd":"0.0407","price_eur":"0.0376"},"whatsapp_per_message":{"price_usd":"0.0240","price_eur":"0.0222"}}},"LI":{"name":"Liechtenstein","channels":{"sms":{"available":false,"price_usd":null,"price_eur":null},"whatsapp":{"available":false,"price_usd":null,"price_eur":null},"telegram":{"available":true,"price_usd":"0.0300","price_eur":"0.0277"},"viber":{"available":true,"price_usd":"0.0276","price_eur":"0.0255"}},"messages":{"sms_per_segment":{"price_usd":null,"price_eur":null},"whatsapp_per_message":{"price_usd":"0.0117","price_eur":"0.0108"}}}}`)
 	var params didit.PricingPhoneVerificationParams
