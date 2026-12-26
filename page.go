@@ -171,29 +171,43 @@ type PageIterator[T any] struct {
 	ctx     context.Context
 	first   func() (*Page[T], error)
 	page    *Page[T]
-	visited *pageVisited[T]
+	visited *pageVisited
 	index   int
 	cur     T
 	err     error
 	done    bool
 }
 
-type pageVisited[T any] struct {
-	owner *PageIterator[T]
-	head  *pageHistory
-	keys  map[string]struct{}
+// pageVisited caches the visited page keys for one pageHistory head without
+// referencing the iterator. Ownership of keys transfers atomically on take, so
+// copied iterators detach safely and never retain later pages or maps.
+type pageVisited struct {
+	mu   sync.Mutex
+	head *pageHistory
+	keys map[string]struct{}
 }
 
-func newPageVisited[T any](owner *PageIterator[T], fetched *pageHistory) *pageVisited[T] {
+func buildVisitedKeys(fetched *pageHistory) map[string]struct{} {
 	keys := make(map[string]struct{})
 	for h := fetched; h != nil; h = h.parent {
 		keys[h.key] = struct{}{}
 	}
-	return &pageVisited[T]{
-		owner: owner,
-		head:  fetched,
-		keys:  keys,
+	return keys
+}
+
+func (v *pageVisited) take(head *pageHistory) map[string]struct{} {
+	if v == nil {
+		return nil
 	}
+	v.mu.Lock()
+	var keys map[string]struct{}
+	if v.keys != nil && v.head == head {
+		keys = v.keys
+		v.keys = nil
+		v.head = nil
+	}
+	v.mu.Unlock()
+	return keys
 }
 
 func newPageIterator[T any](ctx context.Context, first func() (*Page[T], error)) *PageIterator[T] {
@@ -213,33 +227,40 @@ func (it *PageIterator[T]) Next() bool {
 			return false
 		}
 	}
+	var visited map[string]struct{}
 	for {
 		it.index++
 		if it.index < len(it.page.Results) {
 			it.cur = it.page.Results[it.index]
+			if visited != nil && it.page.HasNextPage() && it.page.client != nil {
+				it.visited = &pageVisited{head: it.page.fetched, keys: visited}
+			}
 			return true
 		}
-		var visited map[string]struct{}
-		if it.page.HasNextPage() && it.page.client != nil {
-			if it.visited == nil || it.visited.owner != it || it.visited.head != it.page.fetched {
-				it.visited = newPageVisited(it, it.page.fetched)
-			}
-			visited = it.visited.keys
+		if !it.page.HasNextPage() || it.page.client == nil {
+			it.visited.take(it.page.fetched)
+			it.visited = nil
+			it.done = true
+			return false
 		}
+		if visited == nil {
+			visited = it.visited.take(it.page.fetched)
+			if visited == nil {
+				visited = buildVisitedKeys(it.page.fetched)
+			}
+		}
+		it.visited = nil
 		next, err := it.page.nextPage(it.ctx, visited)
 		if err != nil {
 			it.err = err
-			it.visited = nil
 			it.done = true
 			return false
 		}
 		if next == nil {
-			it.visited = nil
 			it.done = true
 			return false
 		}
 		it.page = next
-		it.visited.head = next.fetched
 		it.index = -1
 	}
 }
