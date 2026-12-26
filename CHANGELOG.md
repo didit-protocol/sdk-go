@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.93.1](https://github.com/didit-protocol/sdk-go/compare/v1.93.0...v1.93.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **apijson:** validate quoted floats and exact integer coercion ([#347](https://github.com/didit-protocol/sdk-go/issues/347)) ([c490d0b](https://github.com/didit-protocol/sdk-go/commit/c490d0b72e8a9b7d2055493bdbde62d3035af58d))
+
 ## [1.93.0](https://github.com/didit-protocol/sdk-go/compare/v1.92.0...v1.93.0) (2026-12-26)
 
 
