@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.95.0](https://github.com/didit-protocol/sdk-go/compare/v1.94.0...v1.95.0) (2026-12-26)
+
+
+### Features
+
+* **webhooks:** type the wallet.alert.triggered event ([c782e01](https://github.com/didit-protocol/sdk-go/commit/c782e016c766dfcf67ac88488014b13a542b9366))
+
 ## [1.94.0](https://github.com/didit-protocol/sdk-go/compare/v1.93.2...v1.94.0) (2026-12-26)
 
 
