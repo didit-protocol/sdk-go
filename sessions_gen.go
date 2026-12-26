@@ -225,34 +225,48 @@ func (r *SessionsService) CancelFeatureOverride(ctx context.Context, sessionID s
 // applications bypass the credit check.
 //
 // **Idempotency:** For User Verification, use a stable `vendor_data` unique to
-// each person. A new session returns `201` with `reused: false`. A compatible
-// repeat call in the same application with the same `workflow_id` and
-// `vendor_data` returns `201` with `reused: true` and the same `session_id` and
-// `url` if an eligible unfinished session (`Not Started`, `In Progress`,
-// `Resubmitted` or `Awaiting User`) has a hosted URL on the latest published
-// workflow version. An `Idempotency-Key` replay returns the original response
-// unchanged. An unfinished session created on an older version of the workflow
-// (one that has since been republished) is **not** reused; a new session pinned
-// to the latest published version is created instead. Sessions in `Approved`,
-// `Declined`, `In Review`, `Expired`, `Abandoned`, or `Kyc Expired` are never
-// reused. A session an end user started on the workflow's public link is never
-// reused either: the call creates a new session. A session created before this
-// rule shipped whose origin is unknown is returned only while it is pending,
-// was never reopened by a resubmission, its window has not elapsed and it is
-// less than 20 days old; one Didit created for a transaction's remediation or
-// for a key person of a business verification is returned while it is pending,
-// whatever its age. A Business Verification workflow creates a new session on
-// every call.
+// each person. A new session returns `201` with `reused: false`. A repeat call
+// in the same application with the same `workflow_id` and `vendor_data` returns
+// `201` with `reused: true` and the same `session_id` with its `url` (use the
+// `url` in the response and check that `expires_at` has not passed) if an
+// eligible unfinished session (`Not Started`, `In Progress`, `Resubmitted` or
+// `Awaiting User`) has a hosted URL on the latest published workflow version.
+// An `Idempotency-Key` replay returns the original response unchanged. An
+// unfinished session created on an older version of the workflow (one that has
+// since been republished) is **not** reused; a new session pinned to the latest
+// published version is created instead. Sessions in `Approved`, `Declined`, `In
+// Review`, `Expired`, `Abandoned`, or `Kyc Expired` are never reused. A session
+// an end user started on the workflow's public link is never reused either: the
+// call creates a new session. A session created before this rule shipped whose
+// origin is unknown is returned only while it is pending, was never reopened by
+// a resubmission, its window has not elapsed and it is less than 20 days old;
+// one Didit created for a transaction's remediation or for a key person of a
+// business verification is returned while it is pending, whatever its age. A
+// Business Verification workflow creates a new session on every call.
 //
-// **Compatible retries:** Repeat the original `expected_details` after
-// normalization and the `metadata` inputs used by branches, `status_rules`,
-// webhook steps (all metadata for a default payload) and feature mappings
-// (`aml_field_sources`, `database_validation_field_sources`,
-// `bank_field_sources`). Adding, changing or removing a verification input,
-// including by omission, returns `400` with `session_inputs_changed` on the
-// conflicting field before any session updates. You can change `callback`,
-// replace unrelated metadata and add tags on a compatible retry. See [Retrying
-// Create Session](/sessions-api/create-session).
+// **Repeat calls with other inputs:** The inputs of the first call count: its
+// `expected_details` after normalization and the `metadata` inputs used by
+// branches, `status_rules`, webhook steps (all metadata for a default payload)
+// and feature mappings (`aml_field_sources`,
+// `database_validation_field_sources`, `bank_field_sources`). With your API
+// key, a repeat call that adds, changes or removes one of them, including by
+// omission, returns the open session as it is, with `reused: true`, and saves
+// nothing that call sends. Small differences can count as the same, for example
+// a missing metadata key and `null`, and then the call updates the session. To
+// only read a session, use Retrieve Session. A repeat call with the same inputs
+// can change `callback`, replace unrelated metadata and add tags. To use other
+// inputs, [delete the open session](/sessions-api/delete-session), then create
+// a new one and check that it has `reused: false`. Deletion is permanent:
+// everything the person already sent for that session goes with it, earlier
+// attempts included. Export what you need first. Don't do this for a session
+// Didit created for a transaction or a key person: a new one isn't linked to
+// it. A key person session (its `vendor_data` starts with `kyb-`, or its
+// metadata has the key `kyb_session_id`, `business_party_uuid`, `party_name` or
+// `party_email`) refuses other inputs with `400` and `session_inputs_changed`
+// on the conflicting field, and so does a call without your API key
+// (`x-api-key`), or with an API key limited to approved sessions or without
+// read access to decisions. See [Retrying Create
+// Session](/sessions-api/create-session).
 //
 // **Side effects:** the hosted verification URL is generated and stored; if
 // `contact_details.send_notification_emails` is `true` and an email is
@@ -2895,9 +2909,10 @@ type SessionsCreateParams struct {
 	// webhooks. Any JSON value is accepted (object, string, number, array), but a
 	// JSON object of key/value pairs is recommended. Not shown to the end user. Use
 	// it to pass your own correlation ids, A/B variants, or business context. On a
-	// KYC retry, repeat the original workflow inputs and include any other keys you
-	// want to keep. Sending metadata replaces unrelated keys. Omitting it leaves
-	// them unchanged.
+	// repeat call that returns an open KYC session, repeat the original workflow
+	// inputs and include any other keys you want to keep: if a workflow input
+	// differs, nothing is saved. Sending metadata replaces unrelated keys. Omitting
+	// it leaves them unchanged.
 	Metadata Opt[any] `json:"metadata"`
 
 	// Tags added to the session when it is created, by name. Up to 10, each up to
@@ -2913,13 +2928,14 @@ type SessionsCreateParams struct {
 	// a whole number, returns `400` on `session_expiration_time`. A session created
 	// by this call takes this lifetime from creation. When the call returns an
 	// eligible existing unfinished session (never a public-link one) instead of
-	// creating one, sending this field resets that session's expiry to now plus
-	// this value, and omitting it leaves that session's expiry as it is. A session
-	// started on the workflow's public link is never returned this way, so its
-	// expiry is never reset. A session created before this rule shipped whose
-	// origin is unknown is returned only while it is pending, was never reopened by
-	// a resubmission, its window has not elapsed and it is less than 20 days old;
-	// one Didit created for a transaction's remediation or for a key person of a
+	// creating one, sending this field with the same verification inputs resets
+	// that session's expiry to now plus this value. Omitting it, or sending other
+	// verification inputs, leaves that session's expiry as it is. A session started
+	// on the workflow's public link is never returned this way, so its expiry is
+	// never reset. A session created before this rule shipped whose origin is
+	// unknown is returned only while it is pending, was never reopened by a
+	// resubmission, its window has not elapsed and it is less than 20 days old; one
+	// Didit created for a transaction's remediation or for a key person of a
 	// business verification is returned while it is pending, whatever its age. The
 	// response returns the resulting `expires_at`.
 	SessionExpirationTime Opt[int64] `json:"session_expiration_time"`
@@ -2945,9 +2961,10 @@ type SessionsCreateParams struct {
 	// fields are ignored. UAE PASS (an ID Verification wallet) only confirms these
 	// details and never returns the person's identity: it is offered only when they
 	// include `identification_number` (the Emirates ID number), or a name
-	// (`first_name` and/or `last_name`) with `date_of_birth`. On a KYC retry,
-	// repeat the entire original set. Didit compares normalized values, for example
-	// uppercasing and deduplicating `expected_document_types` in order.
+	// (`first_name` and/or `last_name`) with `date_of_birth`. If a repeat call that
+	// returns an open KYC session has other ones, it saves nothing. Didit compares
+	// normalized values, for example uppercasing and deduplicating
+	// `expected_document_types` in order.
 	ExpectedDetails Opt[SessionsCreateParamsExpectedDetails] `json:"expected_details"`
 
 	// Base64-encoded portrait image of the end user's face (max 2MB; JPEG, PNG,
@@ -2987,21 +3004,22 @@ type SessionsCreateParams struct {
 	// step can capture a photographed document, and they keep the document the user
 	// selected when the workflow accepts it. The catalog's `fraud_attempt_samples`
 	// lists synthetic files to capture with them. Simulated attempts are not
-	// charged.
+	// charged. On a repeat call that returns an open session, another scenario can
+	// replace the test values of the earlier one.
 	SandboxScenario Opt[string] `json:"sandbox_scenario"`
 
 	// E-signature input for this session. `documents` are the documents to sign,
 	// for a workflow whose E-signature step takes documents from the session
 	// (`signature_documents_source` `session` or `both`): up to 20 documents and 50
 	// MB in total. `field_values` fills the fields whose `prefill` is `api.<key>`,
-	// on workflow and session documents alike. A compatible repeat call for the
-	// same `workflow_id` and `vendor_data` returns the pending session when it is
+	// on workflow and session documents alike. A repeat call for the same
+	// `workflow_id` and `vendor_data` returns the pending session when it is
 	// eligible for reuse (API-created, legacy unknown-origin, or pending
 	// remediation or key-person; never one started on the public link; a legacy
 	// unknown-origin session only under the conditions of the Idempotency paragraph
 	// of Create session, including the 20-day limit); if that call sends `sign`,
-	// its documents, fields and values must be identical to the first ones, and
-	// anything different returns `400` with `{"sign":
+	// its documents, fields, values, signers and options must be the same as on the
+	// first call, and a difference can return `400` with `{"sign":
 	// "signature_document_changed"}`. For several signers, see
 	// [Co-signers](/sessions-api/create-session#co-signers). See [E-signature
 	// documents](/sessions-api/create-session#e-signature-documents).
@@ -3238,9 +3256,10 @@ const (
 // Verification wallet) only confirms these details and never returns the
 // person's identity: it is offered only when they include
 // `identification_number` (the Emirates ID number), or a name (`first_name`
-// and/or `last_name`) with `date_of_birth`. On a KYC retry, repeat the entire
-// original set. Didit compares normalized values, for example uppercasing and
-// deduplicating `expected_document_types` in order.
+// and/or `last_name`) with `date_of_birth`. If a repeat call that returns an
+// open KYC session has other ones, it saves nothing. Didit compares normalized
+// values, for example uppercasing and deduplicating `expected_document_types`
+// in order.
 type SessionsCreateParamsExpectedDetails struct {
 	// User's first name. For example, `John`. The matching uses fuzzy comparison,
 	// and you can tune the strictness by configuring the name match score threshold
@@ -3396,14 +3415,14 @@ const (
 // the documents to sign, for a workflow whose E-signature step takes documents
 // from the session (`signature_documents_source` `session` or `both`): up to 20
 // documents and 50 MB in total. `field_values` fills the fields whose `prefill`
-// is `api.<key>`, on workflow and session documents alike. A compatible repeat
-// call for the same `workflow_id` and `vendor_data` returns the pending session
-// when it is eligible for reuse (API-created, legacy unknown-origin, or pending
+// is `api.<key>`, on workflow and session documents alike. A repeat call for
+// the same `workflow_id` and `vendor_data` returns the pending session when it
+// is eligible for reuse (API-created, legacy unknown-origin, or pending
 // remediation or key-person; never one started on the public link; a legacy
 // unknown-origin session only under the conditions of the Idempotency paragraph
 // of Create session, including the 20-day limit); if that call sends `sign`,
-// its documents, fields and values must be identical to the first ones, and
-// anything different returns `400` with `{"sign":
+// its documents, fields, values, signers and options must be the same as on the
+// first call, and a difference can return `400` with `{"sign":
 // "signature_document_changed"}`. For several signers, see
 // [Co-signers](/sessions-api/create-session#co-signers). See [E-signature
 // documents](/sessions-api/create-session#e-signature-documents).
