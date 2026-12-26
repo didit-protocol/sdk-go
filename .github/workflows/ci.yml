@@ -174,12 +174,36 @@ jobs:
             examples/go.sum
           go-version: ${{ matrix.go }}
       - name: go test -race
+        if: matrix.go != '1.27.x'
         run: go test -race ./...
-      - name: Examples build
+      - name: go test -race and examples build
         # The framework examples need a newer Go than the SDK's minimum.
         if: matrix.go == '1.27.x'
-        working-directory: examples
-        run: go vet ./...
+        shell: bash
+        run: |
+          examples_log="${RUNNER_TEMP:-/tmp}/examples-vet.$$.log"
+          trap 'rm -f "$examples_log"' EXIT
+
+          (cd examples && go vet ./...) >"$examples_log" 2>&1 &
+          examples_pid=$!
+
+          go test -race ./... &
+          race_pid=$!
+
+          race_rc=0
+          wait "$race_pid" || race_rc=$?
+          examples_rc=0
+          wait "$examples_pid" || examples_rc=$?
+
+          if [ -s "$examples_log" ]; then
+            echo "--- examples go vet ---"
+            cat "$examples_log"
+          fi
+
+          if [ "$race_rc" -ne 0 ] || [ "$examples_rc" -ne 0 ]; then
+            echo "::error::go test -race exited with ${race_rc}; examples go vet exited with ${examples_rc}."
+            exit $(( race_rc != 0 ? race_rc : examples_rc ))
+          fi
 
   coverage:
     name: Core coverage (90% minimum)
@@ -232,7 +256,7 @@ jobs:
   ci-passed:
     name: CI passed
     if: always()
-    needs: [lint, analysis, codegen, test, coverage, secret-scan]
+    needs: [lint, staticcheck, fuzz, codegen, test, coverage, secret-scan]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
