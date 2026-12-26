@@ -920,7 +920,7 @@ func TestAutoPagingCopiedIteratorIndependentHistory(t *testing.T) {
 		run := func(label string, iter *didit.PageIterator[didit.SessionsListResponseResults]) {
 			defer wg.Done()
 			if !iter.Next() || iter.Current().SessionID != "p3" {
-				errs <- fmt.Errorf("%s page 3: cur=%+v err=%v", label, iter.Current(), iter.Err())
+				errs <- fmt.Errorf("%s page 3: cur=%+v err=%w", label, iter.Current(), iter.Err())
 				return
 			}
 			if iter.Next() {
@@ -928,7 +928,7 @@ func TestAutoPagingCopiedIteratorIndependentHistory(t *testing.T) {
 				return
 			}
 			if err := iter.Err(); err != nil {
-				errs <- fmt.Errorf("%s err = %v", label, err)
+				errs <- fmt.Errorf("%s err = %w", label, err)
 			}
 		}
 		go run("original", it)
