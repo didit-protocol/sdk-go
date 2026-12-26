@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"testing"
@@ -288,6 +289,79 @@ func TestResponseExtraIsolationAndDuplicateFields(t *testing.T) {
 	if raw, ok := res.JSON.Field("request_id"); !ok || string(raw) != `"req-1"` {
 		t.Fatalf("JSON.Field(request_id) = %s, %v", raw, ok)
 	}
+}
+
+func TestResponseFloatAndExactIntegerCoercion(t *testing.T) {
+	t.Run("AnalyticsRetrieveResponse conversion_rate", func(t *testing.T) {
+		cases := []struct {
+			rawVal      string
+			want        float64
+			wantInvalid bool
+		}{
+			{rawVal: `"NaN"`, want: 0, wantInvalid: true},
+			{rawVal: `"+Inf"`, want: 0, wantInvalid: true},
+			{rawVal: `"-Inf"`, want: 0, wantInvalid: true},
+			{rawVal: `"42.5"`, want: 42.5, wantInvalid: false},
+		}
+		for _, tc := range cases {
+			payload := `{"conversion_rate":` + tc.rawVal + `}`
+			var res didit.AnalyticsRetrieveResponse
+			if err := json.Unmarshal([]byte(payload), &res); err != nil {
+				t.Fatalf("Unmarshal(%s) err = %v", payload, err)
+			}
+			if math.IsNaN(res.ConversionRate) || math.IsInf(res.ConversionRate, 0) || res.ConversionRate != tc.want {
+				t.Fatalf("%s: ConversionRate = %v, want %v", payload, res.ConversionRate, tc.want)
+			}
+			if res.JSON.Invalid("conversion_rate") != tc.wantInvalid {
+				t.Fatalf("%s: Invalid = %v, want %v", payload, res.JSON.Invalid("conversion_rate"), tc.wantInvalid)
+			}
+			if !res.JSON.Present("conversion_rate") {
+				t.Fatalf("%s: expected Present(conversion_rate) == true", payload)
+			}
+			if raw, ok := res.JSON.Field("conversion_rate"); !ok || string(raw) != tc.rawVal {
+				t.Fatalf("%s: Field(conversion_rate) = %s, %v; want %s", payload, raw, ok, tc.rawVal)
+			}
+			if res.JSON.Raw() != payload {
+				t.Fatalf("%s: Raw() = %s", payload, res.JSON.Raw())
+			}
+		}
+	})
+
+	t.Run("Page count exact integer coercion", func(t *testing.T) {
+		cases := []struct {
+			rawVal      string
+			want        int64
+			wantInvalid bool
+		}{
+			{rawVal: `9007199254740993.0`, want: 9007199254740993, wantInvalid: false},
+			{rawVal: `"9007199254740993.0"`, want: 9007199254740993, wantInvalid: false},
+			{rawVal: `9.007199254740993e15`, want: 9007199254740993, wantInvalid: false},
+			{rawVal: `9007199254740992.5`, want: 0, wantInvalid: true},
+			{rawVal: `9223372036854775807.0`, want: math.MaxInt64, wantInvalid: false},
+			{rawVal: `-9223372036854775808.0`, want: math.MinInt64, wantInvalid: false},
+			{rawVal: `9223372036854775808.0`, want: 0, wantInvalid: true},
+			{rawVal: `1e1000000000`, want: 0, wantInvalid: true},
+		}
+		for _, tc := range cases {
+			payload := `{"count":` + tc.rawVal + `}`
+			var page didit.Page[int]
+			if err := json.Unmarshal([]byte(payload), &page); err != nil {
+				t.Fatalf("Unmarshal(%s) err = %v", payload, err)
+			}
+			if page.Count != tc.want {
+				t.Fatalf("%s: Count = %d, want %d", payload, page.Count, tc.want)
+			}
+			if page.JSON.Invalid("count") != tc.wantInvalid {
+				t.Fatalf("%s: Invalid = %v, want %v", payload, page.JSON.Invalid("count"), tc.wantInvalid)
+			}
+			if raw, ok := page.JSON.Field("count"); !ok || string(raw) != tc.rawVal {
+				t.Fatalf("%s: Field(count) = %s, %v; want %s", payload, raw, ok, tc.rawVal)
+			}
+			if page.JSON.Raw() != payload {
+				t.Fatalf("%s: Raw() = %s", payload, page.JSON.Raw())
+			}
+		}
+	})
 }
 
 func TestInterfaceRequestFieldOmitsZeroOpt(t *testing.T) {
