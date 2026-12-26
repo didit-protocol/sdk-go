@@ -2701,8 +2701,9 @@ type TravelRuleSettingsDetail struct {
 	// sunrise_policy applies first when both fit.
 	NonResponsivePolicy TravelRuleSettingsDetailNonResponsivePolicy `json:"non_responsive_policy"`
 
-	// Your VASP's read-only travel address. Empty while Travel Rule is off.
-	// Incoming TRP requests are unavailable.
+	// Your VASP's read-only travel address. Empty while Travel Rule is off. Other
+	// VASPs send TRP requests to it. Receiving them is implemented, but no exchange
+	// with a VASP outside Didit has completed yet.
 	TravelAddress string `json:"travel_address"`
 
 	// Networks opted out of platform membership. Does not disable your connected
@@ -5171,9 +5172,10 @@ type WalletAddressEntry struct {
 	// address.
 	Memo string `json:"memo"`
 
-	// This travel address identifies a single wallet. Incoming TRP requests are
-	// unavailable. Empty for a wallet recorded as another VASP's, while Travel Rule
-	// is off, and before your VASP profile is saved.
+	// This travel address identifies a single wallet. Other VASPs send TRP requests
+	// for the wallet to it. Receiving them is implemented, but no exchange with a
+	// VASP outside Didit has completed yet. Empty for a wallet recorded as another
+	// VASP's, while Travel Rule is off, and before your VASP profile is saved.
 	ReceivingTravelAddress string                         `json:"receiving_travel_address"`
 	OwnershipProof         TravelRuleWalletOwnershipProof `json:"ownership_proof"`
 
@@ -5523,9 +5525,10 @@ type WalletAddressEntryUpdateResponse struct {
 	EntityType       string `json:"entity_type"`
 	TravelAddress    string `json:"travel_address"`
 
-	// This travel address identifies a single wallet. Incoming TRP requests are
-	// unavailable. Empty for a wallet recorded as another VASP's, while Travel Rule
-	// is off, and before your VASP profile is saved.
+	// This travel address identifies a single wallet. Other VASPs send TRP requests
+	// for the wallet to it. Receiving them is implemented, but no exchange with a
+	// VASP outside Didit has completed yet. Empty for a wallet recorded as another
+	// VASP's, while Travel Rule is off, and before your VASP profile is saved.
 	ReceivingTravelAddress string `json:"receiving_travel_address"`
 
 	// Current wallet label, exactly as saved.
