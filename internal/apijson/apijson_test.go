@@ -391,68 +391,68 @@ func TestCoerceExactIntegers(t *testing.T) {
 		}
 		cases := []struct {
 			name       string
-			token      string
+			text       string
 			quotedOnly bool
 			want       int64
 			wantState  FieldState
 		}{
-			{name: "2^53-1 decimal", token: "9007199254740991.0", want: 9007199254740991, wantState: FieldPresent},
-			{name: "2^53 decimal", token: "9007199254740992.0", want: 9007199254740992, wantState: FieldPresent},
-			{name: "2^53+1 decimal", token: "9007199254740993.0", want: 9007199254740993, wantState: FieldPresent},
-			{name: "negative 2^53+1 decimal", token: "-9007199254740993.0", want: -9007199254740993, wantState: FieldPresent},
-			{name: "2^53+1 exponent", token: "9.007199254740993e15", want: 9007199254740993, wantState: FieldPresent},
-			{name: "negative 2^53+1 exponent", token: "-9.007199254740993E+15", want: -9007199254740993, wantState: FieldPresent},
-			{name: "2^53+1 negative exponent", token: "90071992547409930e-1", want: 9007199254740993, wantState: FieldPresent},
-			{name: "2^53+0.5 fractional", token: "9007199254740992.5", want: 0, wantState: FieldInvalid},
-			{name: "2^53+1.5 fractional", token: "9007199254740993.5", want: 0, wantState: FieldInvalid},
-			{name: "2^53+1 near-integral fraction", token: "9007199254740993.0000000000000001", want: 0, wantState: FieldInvalid},
+			{name: "2^53-1 decimal", text: "9007199254740991.0", want: 9007199254740991, wantState: FieldPresent},
+			{name: "2^53 decimal", text: "9007199254740992.0", want: 9007199254740992, wantState: FieldPresent},
+			{name: "2^53+1 decimal", text: "9007199254740993.0", want: 9007199254740993, wantState: FieldPresent},
+			{name: "negative 2^53+1 decimal", text: "-9007199254740993.0", want: -9007199254740993, wantState: FieldPresent},
+			{name: "2^53+1 exponent", text: "9.007199254740993e15", want: 9007199254740993, wantState: FieldPresent},
+			{name: "negative 2^53+1 exponent", text: "-9.007199254740993E+15", want: -9007199254740993, wantState: FieldPresent},
+			{name: "2^53+1 negative exponent", text: "90071992547409930e-1", want: 9007199254740993, wantState: FieldPresent},
+			{name: "2^53+0.5 fractional", text: "9007199254740992.5", want: 0, wantState: FieldInvalid},
+			{name: "2^53+1.5 fractional", text: "9007199254740993.5", want: 0, wantState: FieldInvalid},
+			{name: "2^53+1 near-integral fraction", text: "9007199254740993.0000000000000001", want: 0, wantState: FieldInvalid},
 
-			{name: "MaxInt64 decimal", token: "9223372036854775807.0", want: math.MaxInt64, wantState: FieldPresent},
-			{name: "MaxInt64 exponent", token: "9.223372036854775807e18", want: math.MaxInt64, wantState: FieldPresent},
-			{name: "MaxInt64+1 decimal", token: "9223372036854775808.0", want: 0, wantState: FieldInvalid},
-			{name: "MaxInt64+1 exponent", token: "9.223372036854775808e18", want: 0, wantState: FieldInvalid},
-			{name: "MinInt64 decimal", token: "-9223372036854775808.0", want: math.MinInt64, wantState: FieldPresent},
-			{name: "MinInt64 exponent", token: "-9.223372036854775808e18", want: math.MinInt64, wantState: FieldPresent},
-			{name: "MinInt64-1 decimal", token: "-9223372036854775809.0", want: 0, wantState: FieldInvalid},
-			{name: "MinInt64-1 exponent", token: "-9.223372036854775809e18", want: 0, wantState: FieldInvalid},
-			{name: "MaxInt64 near-integral fraction", token: "9223372036854775807.00000000000000000001", want: 0, wantState: FieldInvalid},
-			{name: "1e18", token: "1e18", want: 1000000000000000000, wantState: FieldPresent},
-			{name: "-1e18", token: "-1e18", want: -1000000000000000000, wantState: FieldPresent},
-			{name: "1e19 overflow", token: "1e19", want: 0, wantState: FieldInvalid},
+			{name: "MaxInt64 decimal", text: "9223372036854775807.0", want: math.MaxInt64, wantState: FieldPresent},
+			{name: "MaxInt64 exponent", text: "9.223372036854775807e18", want: math.MaxInt64, wantState: FieldPresent},
+			{name: "MaxInt64+1 decimal", text: "9223372036854775808.0", want: 0, wantState: FieldInvalid},
+			{name: "MaxInt64+1 exponent", text: "9.223372036854775808e18", want: 0, wantState: FieldInvalid},
+			{name: "MinInt64 decimal", text: "-9223372036854775808.0", want: math.MinInt64, wantState: FieldPresent},
+			{name: "MinInt64 exponent", text: "-9.223372036854775808e18", want: math.MinInt64, wantState: FieldPresent},
+			{name: "MinInt64-1 decimal", text: "-9223372036854775809.0", want: 0, wantState: FieldInvalid},
+			{name: "MinInt64-1 exponent", text: "-9.223372036854775809e18", want: 0, wantState: FieldInvalid},
+			{name: "MaxInt64 near-integral fraction", text: "9223372036854775807.00000000000000000001", want: 0, wantState: FieldInvalid},
+			{name: "1e18", text: "1e18", want: 1000000000000000000, wantState: FieldPresent},
+			{name: "-1e18", text: "-1e18", want: -1000000000000000000, wantState: FieldPresent},
+			{name: "1e19 overflow", text: "1e19", want: 0, wantState: FieldInvalid},
 
-			{name: "zero decimal", token: "0.0", want: 0, wantState: FieldPresent},
-			{name: "negative zero decimal", token: "-0.0", want: 0, wantState: FieldPresent},
-			{name: "zero extreme positive exponent", token: "0e1000000000", want: 0, wantState: FieldPresent},
-			{name: "zero extreme negative exponent", token: "0.0e-1000000000", want: 0, wantState: FieldPresent},
-			{name: "exact negative exponent", token: "100e-2", want: 1, wantState: FieldPresent},
-			{name: "trailing zeros cancel negative exponent", token: "1000000000000000000000e-20", want: 10, wantState: FieldPresent},
-			{name: "leading fractional zeros cancel positive exponent", token: "0.00000000000000000001e20", want: 1, wantState: FieldPresent},
+			{name: "zero decimal", text: "0.0", want: 0, wantState: FieldPresent},
+			{name: "negative zero decimal", text: "-0.0", want: 0, wantState: FieldPresent},
+			{name: "zero extreme positive exponent", text: "0e1000000000", want: 0, wantState: FieldPresent},
+			{name: "zero extreme negative exponent", text: "0.0e-1000000000", want: 0, wantState: FieldPresent},
+			{name: "exact negative exponent", text: "100e-2", want: 1, wantState: FieldPresent},
+			{name: "trailing zeros cancel negative exponent", text: "1000000000000000000000e-20", want: 10, wantState: FieldPresent},
+			{name: "leading fractional zeros cancel positive exponent", text: "0.00000000000000000001e20", want: 1, wantState: FieldPresent},
 
-			{name: "near-integral above 1", token: "1.0000000000000001", want: 0, wantState: FieldInvalid},
-			{name: "near-integral below 1", token: "0.9999999999999999", want: 0, wantState: FieldInvalid},
-			{name: "1e-1 fractional", token: "1e-1", want: 0, wantState: FieldInvalid},
-			{name: "12345e-2 fractional", token: "12345e-2", want: 0, wantState: FieldInvalid},
+			{name: "near-integral above 1", text: "1.0000000000000001", want: 0, wantState: FieldInvalid},
+			{name: "near-integral below 1", text: "0.9999999999999999", want: 0, wantState: FieldInvalid},
+			{name: "1e-1 fractional", text: "1e-1", want: 0, wantState: FieldInvalid},
+			{name: "12345e-2 fractional", text: "12345e-2", want: 0, wantState: FieldInvalid},
 
-			{name: "extreme positive exponent", token: "1e1000000000", want: 0, wantState: FieldInvalid},
-			{name: "extreme negative sign positive exponent", token: "-1e1000000000", want: 0, wantState: FieldInvalid},
-			{name: "extreme negative exponent", token: "1e-1000000000", want: 0, wantState: FieldInvalid},
-			{name: "float64-overflowing exponent", token: "1e309", want: 0, wantState: FieldInvalid},
-			{name: "int64-overflowing exponent", token: "1e999999999999999999999999999", want: 0, wantState: FieldInvalid},
+			{name: "extreme positive exponent", text: "1e1000000000", want: 0, wantState: FieldInvalid},
+			{name: "extreme negative sign positive exponent", text: "-1e1000000000", want: 0, wantState: FieldInvalid},
+			{name: "extreme negative exponent", text: "1e-1000000000", want: 0, wantState: FieldInvalid},
+			{name: "float64-overflowing exponent", text: "1e309", want: 0, wantState: FieldInvalid},
+			{name: "int64-overflowing exponent", text: "1e999999999999999999999999999", want: 0, wantState: FieldInvalid},
 
-			{name: "quoted leading plus decimal", token: "+42.0", quotedOnly: true, want: 42, wantState: FieldPresent},
-			{name: "quoted trailing dot", token: "1.", quotedOnly: true, want: 1, wantState: FieldPresent},
-			{name: "quoted leading dot zero", token: ".0", quotedOnly: true, want: 0, wantState: FieldPresent},
-			{name: "quoted leading dot exponent", token: ".5e1", quotedOnly: true, want: 5, wantState: FieldPresent},
-			{name: "quoted empty", token: "", quotedOnly: true, want: 0, wantState: FieldInvalid},
-			{name: "quoted dot only", token: ".", quotedOnly: true, want: 0, wantState: FieldInvalid},
-			{name: "quoted incomplete exponent", token: "1e", quotedOnly: true, want: 0, wantState: FieldInvalid},
-			{name: "quoted signed incomplete exponent", token: "1e+", quotedOnly: true, want: 0, wantState: FieldInvalid},
-			{name: "quoted trailing garbage", token: "1e2x", quotedOnly: true, want: 0, wantState: FieldInvalid},
-			{name: "quoted NaN", token: "NaN", quotedOnly: true, want: 0, wantState: FieldInvalid},
-			{name: "quoted +Inf", token: "+Inf", quotedOnly: true, want: 0, wantState: FieldInvalid},
-			{name: "quoted hex", token: "0x10", quotedOnly: true, want: 0, wantState: FieldInvalid},
-			{name: "quoted underscore", token: "1_000.0", quotedOnly: true, want: 0, wantState: FieldInvalid},
-			{name: "quoted rational", token: "6/3", quotedOnly: true, want: 0, wantState: FieldInvalid},
+			{name: "quoted leading plus decimal", text: "+42.0", quotedOnly: true, want: 42, wantState: FieldPresent},
+			{name: "quoted trailing dot", text: "1.", quotedOnly: true, want: 1, wantState: FieldPresent},
+			{name: "quoted leading dot zero", text: ".0", quotedOnly: true, want: 0, wantState: FieldPresent},
+			{name: "quoted leading dot exponent", text: ".5e1", quotedOnly: true, want: 5, wantState: FieldPresent},
+			{name: "quoted empty", text: "", quotedOnly: true, want: 0, wantState: FieldInvalid},
+			{name: "quoted dot only", text: ".", quotedOnly: true, want: 0, wantState: FieldInvalid},
+			{name: "quoted incomplete exponent", text: "1e", quotedOnly: true, want: 0, wantState: FieldInvalid},
+			{name: "quoted signed incomplete exponent", text: "1e+", quotedOnly: true, want: 0, wantState: FieldInvalid},
+			{name: "quoted trailing garbage", text: "1e2x", quotedOnly: true, want: 0, wantState: FieldInvalid},
+			{name: "quoted NaN", text: "NaN", quotedOnly: true, want: 0, wantState: FieldInvalid},
+			{name: "quoted +Inf", text: "+Inf", quotedOnly: true, want: 0, wantState: FieldInvalid},
+			{name: "quoted hex", text: "0x10", quotedOnly: true, want: 0, wantState: FieldInvalid},
+			{name: "quoted underscore", text: "1_000.0", quotedOnly: true, want: 0, wantState: FieldInvalid},
+			{name: "quoted rational", text: "6/3", quotedOnly: true, want: 0, wantState: FieldInvalid},
 		}
 
 		for _, tc := range cases {
@@ -460,13 +460,13 @@ func TestCoerceExactIntegers(t *testing.T) {
 				label string
 				raw   string
 			}{
-				{label: "quoted", raw: `"` + tc.token + `"`},
+				{label: "quoted", raw: `"` + tc.text + `"`},
 			}
 			if !tc.quotedOnly {
 				variants = append([]struct {
 					label string
 					raw   string
-				}{{label: "unquoted", raw: tc.token}}, variants...)
+				}{{label: "unquoted", raw: tc.text}}, variants...)
 			}
 			for _, v := range variants {
 				t.Run(tc.name+"/"+v.label, func(t *testing.T) {
