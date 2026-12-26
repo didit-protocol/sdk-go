@@ -156,6 +156,43 @@ func (r *PricingService) KYBRegistry(ctx context.Context, params PricingKYBRegis
 	return res, nil
 }
 
+// PhoneLookup: Get phone lookup prices (public, unauthenticated).
+//
+// Returns the list price of a phone lookup (`POST /v3/phone/risk/`), the same
+// in every country. Use it to quote phone lookups before you integrate, or to
+// show their prices in your own product.
+//
+// `basic` and `risk` are the tiers a lookup is requested at, by the value you
+// send in `tier`. They are alternatives: one lookup is charged as `basic` or as
+// `risk`, never as both.
+//
+// `social` is not a tier here but an add-on: the social profiles you ask for
+// with `enable_social: true`, charged on top of the lookup named in `add_on_to`
+// (`risk`). The API refuses it on a `basic` lookup. `total_price_usd` is what
+// the lookup costs with it, the `risk` price and the `social` price together.
+//
+// Public: send no auth header. The response contains no organization data and
+// is the same for every caller. It is cached publicly for five minutes, may be
+// served stale for five more while it refreshes, and carries an `ETag`. A
+// server-side client can send it back in `If-None-Match` to get a `304 Not
+// Modified` when nothing changed. The same response is served at
+// `/v1/organization/phone-lookup-pricing/`.
+//
+// Lookups are charged in USD; the EUR amounts are converted at Didit's current
+// exchange rate. These are list prices before your plan discount. A negotiated
+// or contract price replaces the list price for your organization. For the
+// price of verification codes and messages by country, see `GET
+// /v3/organization/phone-verification-pricing/`.
+//
+//	GET /v3/organization/phone-lookup-pricing/
+func (r *PricingService) PhoneLookup(ctx context.Context, params PricingPhoneLookupParams, opts ...option.RequestOption) (*PhoneLookupPricing, error) {
+	res := new(PhoneLookupPricing)
+	if _, err := r.client.do(ctx, &apiRequest{method: http.MethodGet, path: "/v3/organization/phone-lookup-pricing/", auth: authNone, params: params}, res, opts); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
 // PhoneVerification: Get phone verification and message prices by country
 // (public, unauthenticated).
 //
@@ -1007,6 +1044,90 @@ type KYBRegistryTierPrice struct {
 
 // UnmarshalJSON decodes KYBRegistryTierPrice leniently.
 func (r *KYBRegistryTierPrice) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// PricingPhoneLookupParams holds the parameters of Client.Pricing.PhoneLookup.
+type PricingPhoneLookupParams struct {
+	// The `ETag` of a price list you already hold: the response is `304 Not
+	// Modified`, with no body, when nothing changed. For server-side clients: a
+	// browser page cannot send this header to this endpoint across origins.
+	IfNoneMatch Opt[string] `json:"-" header:"If-None-Match"`
+}
+
+// MarshalJSON encodes the fields that are set.
+func (r PricingPhoneLookupParams) MarshalJSON() ([]byte, error) {
+	return marshalParams(r)
+}
+
+// PhoneLookupPricing: The list prices of a phone lookup, the same in every
+// country. `basic` and `risk` are alternatives; `social` is charged on top of
+// `risk`.
+type PhoneLookupPricing struct {
+	// A basic lookup: line type, current carrier, porting status, country and
+	// validity.
+	Basic PhoneLookupPrice `json:"basic"`
+
+	// A risk and intelligence lookup: everything in the basic lookup plus the phone
+	// intelligence block.
+	Risk PhoneLookupPrice `json:"risk"`
+
+	// The social profiles add-on (`enable_social: true`): the online platforms the
+	// number is registered on.
+	Social PhoneLookupAddOnPrice `json:"social"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes PhoneLookupPricing leniently.
+func (r *PhoneLookupPricing) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// PhoneLookupPrice: The list price of one lookup, before your plan discount.
+type PhoneLookupPrice struct {
+	// List price in USD, as a decimal string with four decimals.
+	PriceUsd string `json:"price_usd"`
+
+	// The same price in EUR.
+	PriceEur string `json:"price_eur"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes PhoneLookupPrice leniently.
+func (r *PhoneLookupPrice) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// PhoneLookupAddOnPrice: The list price of an add-on, before your plan
+// discount, and what the lookup costs with it.
+type PhoneLookupAddOnPrice struct {
+	// List price of the add-on alone in USD, charged on top of the lookup it is
+	// added to.
+	PriceUsd string `json:"price_usd"`
+
+	// The same price in EUR.
+	PriceEur string `json:"price_eur"`
+
+	// The lookup tier the add-on needs and is charged on top of.
+	AddOnTo string `json:"add_on_to"`
+
+	// What the lookup costs with the add-on in USD: the `price_usd` of the tier in
+	// `add_on_to` plus this `price_usd`.
+	TotalPriceUsd string `json:"total_price_usd"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes PhoneLookupAddOnPrice leniently.
+func (r *PhoneLookupAddOnPrice) UnmarshalJSON(data []byte) error {
 	return unmarshalResponse(data, r, &r.JSON)
 }
 
