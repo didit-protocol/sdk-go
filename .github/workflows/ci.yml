@@ -58,8 +58,8 @@ jobs:
           test "$(readlink CLAUDE.md)" = AGENTS.md
           test "$(wc -c < AGENTS.md)" -le 1500
 
-  analysis:
-    name: Static analysis and protocol fuzzing
+  staticcheck:
+    name: Static analysis (staticcheck)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -74,6 +74,21 @@ jobs:
           go-version: ${{ env.GO_STABLE }}
       - name: staticcheck
         run: go run "honnef.co/go/tools/cmd/staticcheck@${STATICCHECK_VERSION}" ./...
+
+  fuzz:
+    name: Protocol fuzzing
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          cache-dependency-path: |
+            go.mod
+            examples/go.sum
+          go-version: ${{ env.GO_STABLE }}
       - name: Fuzz protocol boundaries
         run: |
           go test ./webhook -run '^$' -fuzz '^FuzzSignedEnvelope$' -fuzztime 10s
