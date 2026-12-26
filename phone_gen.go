@@ -2857,7 +2857,8 @@ const (
 // user, forwarded to the anti-fraud layer to improve detection of abusive or
 // automated traffic. All fields are optional.
 type PhoneSendCodeParamsSignals struct {
-	// IP address of the end user's device. IPv4 or IPv6.
+	// Optional. You can send the IP address of your user's device if your own legal
+	// basis allows it. It helps detect automated abuse. IPv4 or IPv6.
 	IP Opt[string] `json:"ip"`
 
 	// Unique identifier of the end user's device. Android: `ANDROID_ID`; iOS:
