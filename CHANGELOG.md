@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.93.2](https://github.com/didit-protocol/sdk-go/compare/v1.93.1...v1.93.2) (2026-12-26)
+
+
+### Performance Improvements
+
+* **pagination:** avoid quadratic cycle scans in PageIterator ([#346](https://github.com/didit-protocol/sdk-go/issues/346)) ([b00e5d8](https://github.com/didit-protocol/sdk-go/commit/b00e5d84a2c318242bbbf8d90e6a42de37d356a3))
+
 ## [1.93.1](https://github.com/didit-protocol/sdk-go/compare/v1.93.0...v1.93.1) (2026-12-26)
 
 
