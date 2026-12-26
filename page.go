@@ -78,6 +78,10 @@ func (p *Page[T]) HasNextPage() bool {
 // and so is a next link back to this page or one fetched before it, which
 // would loop forever.
 func (p *Page[T]) GetNextPage(ctx context.Context) (*Page[T], error) {
+	return p.nextPage(ctx, nil)
+}
+
+func (p *Page[T]) nextPage(ctx context.Context, visited map[string]struct{}) (*Page[T], error) {
 	if !p.HasNextPage() || p.client == nil {
 		return nil, nil
 	}
@@ -96,33 +100,50 @@ func (p *Page[T]) GetNextPage(ctx context.Context) (*Page[T], error) {
 	if !sameOrigin(next, base) {
 		return nil, &UnexpectedResponseError{Message: fmt.Sprintf("refusing a next page link on another origin (%s://%s)", next.Scheme, next.Host)}
 	}
-	if p.fetched.contains(pageKey(next)) {
+	nextKey := pageKey(next)
+	if hasFetched(p.fetched, visited, nextKey) {
 		return nil, &UnexpectedResponseError{Message: fmt.Sprintf("refusing a next page link to a page already fetched (%s)", next.EscapedPath())}
 	}
 	req := *p.request
 	req.rawURL = next
-	return fetchPage[T](ctx, p.client, &req, p.opts, p.fetched)
+	return fetchPage[T](ctx, p.client, &req, p.opts, p.fetched, nextKey, visited)
+}
+
+func hasFetched(fetched *pageHistory, visited map[string]struct{}, key string) bool {
+	if visited != nil {
+		_, ok := visited[key]
+		return ok
+	}
+	return fetched.contains(key)
+}
+
+func recordFetched(fetched *pageHistory, visited map[string]struct{}, key string) *pageHistory {
+	fetched = &pageHistory{key: key, parent: fetched}
+	if visited != nil {
+		visited[key] = struct{}{}
+	}
+	return fetched
 }
 
 // getPage fetches the first page of a list.
 func getPage[T any](ctx context.Context, c *Client, r *apiRequest, opts []option.RequestOption) (*Page[T], error) {
-	return fetchPage[T](ctx, c, r, opts, nil)
+	return fetchPage[T](ctx, c, r, opts, nil, "", nil)
 }
 
 // fetchPage fetches one page and records it after the pages in fetched. A
 // next page reached through a redirect is recorded under both its link and
 // the URL it was served from.
-func fetchPage[T any](ctx context.Context, c *Client, r *apiRequest, opts []option.RequestOption, fetched *pageHistory) (*Page[T], error) {
+func fetchPage[T any](ctx context.Context, c *Client, r *apiRequest, opts []option.RequestOption, fetched *pageHistory, reqKey string, visited map[string]struct{}) (*Page[T], error) {
 	page := &Page[T]{}
 	resp, err := c.do(ctx, r, page, opts)
 	if err != nil {
 		return nil, err
 	}
-	if r.rawURL != nil {
-		fetched = &pageHistory{key: pageKey(r.rawURL), parent: fetched}
+	if reqKey != "" {
+		fetched = recordFetched(fetched, visited, reqKey)
 	}
 	if key := pageKey(resp.Request.URL); fetched == nil || fetched.key != key {
-		fetched = &pageHistory{key: key, parent: fetched}
+		fetched = recordFetched(fetched, visited, key)
 	}
 	page.client = c
 	page.request = r
@@ -146,13 +167,14 @@ func fetchPage[T any](ctx context.Context, c *Client, r *apiRequest, opts []opti
 //
 // With Go 1.23 or later, All returns an iter.Seq2 for a range loop.
 type PageIterator[T any] struct {
-	ctx   context.Context
-	first func() (*Page[T], error)
-	page  *Page[T]
-	index int
-	cur   T
-	err   error
-	done  bool
+	ctx     context.Context
+	first   func() (*Page[T], error)
+	page    *Page[T]
+	visited map[string]struct{}
+	index   int
+	cur     T
+	err     error
+	done    bool
 }
 
 func newPageIterator[T any](ctx context.Context, first func() (*Page[T], error)) *PageIterator[T] {
@@ -178,13 +200,21 @@ func (it *PageIterator[T]) Next() bool {
 			it.cur = it.page.Results[it.index]
 			return true
 		}
-		next, err := it.page.GetNextPage(it.ctx)
+		if it.visited == nil && it.page.HasNextPage() && it.page.client != nil {
+			it.visited = make(map[string]struct{})
+			for h := it.page.fetched; h != nil; h = h.parent {
+				it.visited[h.key] = struct{}{}
+			}
+		}
+		next, err := it.page.nextPage(it.ctx, it.visited)
 		if err != nil {
 			it.err = err
+			it.visited = nil
 			it.done = true
 			return false
 		}
 		if next == nil {
+			it.visited = nil
 			it.done = true
 			return false
 		}
