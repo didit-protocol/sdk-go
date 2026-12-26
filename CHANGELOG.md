@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.92.0](https://github.com/didit-protocol/sdk-go/compare/v1.91.0...v1.92.0) (2026-12-26)
+
+
+### Features
+
+* **spec:** sync API spec 2026-12-25 ([e2a12ce](https://github.com/didit-protocol/sdk-go/commit/e2a12ce1aeecb57f0875ac03e23cb6a581d398c1))
+* **spec:** sync API spec 2026-12-26 ([6f15bfa](https://github.com/didit-protocol/sdk-go/commit/6f15bfaedfe387b348f07ed62c415f211d82d961))
+
+
+### API changes that can break typed code
+
+* **spec:** `POST /v3/poa/` response `poa.poa_parsed_address.formatted_address`: removed ([6f15bfa](https://github.com/didit-protocol/sdk-go/commit/6f15bfaedfe387b348f07ed62c415f211d82d961))
+* **spec:** `POST /v3/poa/` response `poa.poa_parsed_address.raw_results`: removed ([6f15bfa](https://github.com/didit-protocol/sdk-go/commit/6f15bfaedfe387b348f07ed62c415f211d82d961))
+
 ## [1.91.0](https://github.com/didit-protocol/sdk-go/compare/v1.90.0...v1.91.0) (2026-12-25)
 
 
