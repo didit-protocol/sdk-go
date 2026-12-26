@@ -2,6 +2,7 @@ package apijson
 
 import (
 	"encoding/json"
+	"math"
 	"testing"
 	"time"
 )
