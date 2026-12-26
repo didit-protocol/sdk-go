@@ -76,7 +76,7 @@ func newEvent(body map[string]any, raw []byte, authenticated bool, limit int) Ev
 			RiskScore:            intField(body, "risk_score"),
 			Severity:             TransactionSeverity(stringField(body, "severity")),
 			SanctionsHit:         boolField(body, "sanctions_hit"),
-			TriggeredAt:          timeField(body, "triggered_at"),
+			TriggeredAt:          timeField(body, "triggered_at_x"),
 			ScreenedAddressID:    stringField(body, "screened_address_id"),
 			WalletAddress:        stringField(body, "wallet_address"),
 			Blockchain:           stringField(body, "blockchain"),
