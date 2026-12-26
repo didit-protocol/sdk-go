@@ -771,7 +771,9 @@ type IDVerificationVerifyResponseIDVerificationParsedAddress struct {
 	// Which document field the address was read from.
 	Label string `json:"label"`
 
-	// Whether geocoding confirmed the address exists.
+	// Whether geocoding matched the address. `true` does not confirm the street: a
+	// partial match can also return `true`, with a `street_1` that differs from the
+	// address given.
 	IsVerified bool `json:"is_verified"`
 
 	// Address category (e.g. `Residential`, `Commercial`).
