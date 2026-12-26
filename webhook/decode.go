@@ -65,6 +65,26 @@ func newEvent(body map[string]any, raw []byte, authenticated bool, limit int) Ev
 			Rail:             TravelRuleRail(stringField(body, "rail")),
 			Direction:        Direction(stringField(body, "direction")),
 		}
+	case TypeWalletAlertTriggered:
+		return &WalletAlertTriggeredEvent{
+			EventEnvelope:        env,
+			AlertID:              stringField(body, "alert_id"),
+			AlertEvent:           WalletAlertEvent(stringField(body, "alert_event")),
+			AlertStatus:          WalletAlertStatus(stringField(body, "alert_status")),
+			AlertCode:            WalletAlertCode(stringField(body, "alert_code")),
+			AlertTitle:           stringField(body, "alert_title"),
+			RiskScore:            intField(body, "risk_score"),
+			Severity:             TransactionSeverity(stringField(body, "severity")),
+			SanctionsHit:         boolField(body, "sanctions_hit"),
+			TriggeredAt:          timeField(body, "triggered_at"),
+			ScreenedAddressID:    stringField(body, "screened_address_id"),
+			WalletAddress:        stringField(body, "wallet_address"),
+			Blockchain:           stringField(body, "blockchain"),
+			DominantRiskCategory: stringField(body, "dominant_risk_category"),
+			OngoingMonitoring:    boolField(body, "ongoing_monitoring"),
+			ScreeningSource:      WalletScreeningSource(stringField(body, "screening_source")),
+			TransactionID:        stringField(body, "transaction_id"),
+		}
 	case TypeWorkflowComplianceChanged:
 		return &WorkflowComplianceChangedEvent{EventEnvelope: env}
 	case TypeKYBRegistrySearchResolved:

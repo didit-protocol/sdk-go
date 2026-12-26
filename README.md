@@ -247,6 +247,7 @@ switch e := event.(type) {
 case *webhook.StatusUpdatedEvent:            // status.updated: e.SessionID, e.Status, e.Decision
 case *webhook.TransactionStatusUpdatedEvent: // transaction.status.updated: e.TransactionID, e.Status, e.Score
 case *webhook.TravelRuleStatusUpdatedEvent:  // travel_rule.status.updated
+case *webhook.WalletAlertTriggeredEvent:     // wallet.alert.triggered: e.AlertEvent, e.WalletAddress, e.RiskScore
 case *webhook.BankConnectionCreatedEvent:    // bank.connection.created: e.ConnectionID, e.InitialStatus
 case *webhook.BankLinkCompletedEvent:        // bank.link.completed: e.LinkID, e.ConnectionID, e.ConnectionIDs, e.RenewsConnectionID
 case *webhook.BankConnectionUpdatedEvent:    // bank.connection.updated: e.RevocationStatus, or e.StatusReason and e.EndsAt
@@ -299,7 +300,7 @@ pdf, err := client.WalletScreening.ScreenPDF(ctx, result) // read and close pdf.
 vasps := client.TravelRule.ListVASPsAutoPaging(ctx, didit.TravelRuleListVASPsParams{})
 ```
 
-Rules (`client.Transactions.Rules`), batch deletion (`client.Transactions.BatchDelete` with `TransactionUUIDs`, or `DeleteAll: didit.Bool(true)`), Travel Rule transfers (`client.Transactions.TravelRule`), Travel Rule settings, networks, wallet addresses and wallet ownership proofs (`client.TravelRule`, `client.TravelRule.Networks`, `client.TravelRule.WalletAddresses`, `client.TravelRule.WalletProofs`) are covered too; the webhooks `transaction.created`, `transaction.status.updated` and `travel_rule.status.updated` have typed events.
+Rules (`client.Transactions.Rules`), batch deletion (`client.Transactions.BatchDelete` with `TransactionUUIDs`, or `DeleteAll: didit.Bool(true)`), Travel Rule transfers (`client.Transactions.TravelRule`), Travel Rule settings, networks, wallet addresses and wallet ownership proofs (`client.TravelRule`, `client.TravelRule.Networks`, `client.TravelRule.WalletAddresses`, `client.TravelRule.WalletProofs`) are covered too; the webhooks `transaction.created`, `transaction.status.updated`, `travel_rule.status.updated` and `wallet.alert.triggered` have typed events.
 
 ## Bank verification prices
 
