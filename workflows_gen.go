@@ -232,6 +232,21 @@ type SimpleWorkflowFeature struct {
 	// captures every side it has, except passports and a few cards that default to
 	// the front only, such as the Indonesian identity card (e-KTP), whose back
 	// carries no identity data; send `sides: 2` to capture their back as well. For
+	// `OCR`, `documents_allowed.<ISO3>.<document type>.require_single_frame`
+	// (boolean, off when omitted) accepts a two-page document only as one photo of
+	// both complete pages. `true` is accepted only for a document type with two
+	// registered sides and saves `sides` as `2`; `true` on any other document type,
+	// or a value that is not a boolean, is refused with HTTP 400. With it on, the
+	// person is never asked for a separate back photo. A photo that misses a page
+	// or cuts one off is refused with HTTP 400 and `DOCUMENT_NOT_FULLY_VISIBLE`
+	// while attempts remain; a photo with both pages that is cut off and also fails
+	// another quality check can return that check's code instead, and a photo in
+	// which no document can be read returns `COULD_NOT_RECOGNIZE_DOCUMENT`. The
+	// last attempt is accepted and goes to review, unless a stricter rule declines
+	// it. A PDF does not count as one photo. The recognized document decides, not
+	// the selected one, and a design with no registered back finishes on its one
+	// photo. See [Both pages in one
+	// photo](/management-api/workflows/feature-configs#ocr-/-id-verification). For
 	// `DATABASE_VALIDATION`, Brazil's CPF and name check is `bra_cpf_name_check`;
 	// `bra_death_check` is its former id and keeps working where it is already
 	// used. Name only one of the two.
