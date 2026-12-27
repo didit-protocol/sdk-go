@@ -7519,7 +7519,16 @@ type SessionDecisionLivenessChecks struct {
 	// `biometric_template_id` and `verification_date`, while their image and
 	// identity fields are `null`; `list_entry` matches return all of these as
 	// `null`.
-	Matches  []SessionDecisionLivenessChecksMatches  `json:"matches"`
+	Matches []SessionDecisionLivenessChecksMatches `json:"matches"`
+
+	// Liveness warnings. `FACE_MATCH_NOT_COMPUTED` with `additional_data`
+	// `{"reason": "new_selfie_not_compared"}` means no face match compared the new
+	// selfie with the ID or with the reference photo when there is no ID. The
+	// report keeps its `status` and `score`, and only the session is affected: it
+	// resolves to `In Review` where it would have been `Approved`, and
+	// `face_match_not_computed_action` does not apply. A session that is `In
+	// Review` for another reason carries the warning too, and one that is
+	// `Declined` for another reason stays `Declined`.
 	Warnings []SessionDecisionLivenessChecksWarnings `json:"warnings"`
 
 	// Face image quality score (0-100%). Only available for passive liveness.
