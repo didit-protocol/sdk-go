@@ -977,7 +977,8 @@ func (r *AMLScreeningHitsLinkedEntities) UnmarshalJSON(data []byte) error {
 
 // AMLScreeningHitsWarningMatches is a response object.
 type AMLScreeningHitsWarningMatches struct {
-	// Name of the warning list publisher
+	// Publication name for Mexico SAT Article 69 (No localizados and Firmes) and
+	// Article 69-B (Listado completo). Otherwise, the publisher’s name.
 	ListName string `json:"list_name"`
 
 	// Name matched in the warning list
