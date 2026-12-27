@@ -626,7 +626,8 @@ type AMLScreeningHits struct {
 	// Additional features of the match
 	Features map[string]any `json:"features"`
 
-	// RCA name if applicable
+	// The name of the relative or close associate (RCA) through whom the listed
+	// person matched. Empty when the listed person matched directly.
 	RcaName string `json:"rca_name"`
 
 	// Date when match was last seen
