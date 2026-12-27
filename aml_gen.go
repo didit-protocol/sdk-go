@@ -392,8 +392,8 @@ type AMLScreenResponseAMLHits struct {
 	// nullable).
 	Properties map[string]any `json:"properties"`
 
-	// Name of the related close associate through which the entity was matched,
-	// when the hit is an RCA.
+	// The name of the relative or close associate (RCA) through whom the listed
+	// person matched. Empty when the listed person matched directly.
 	RcaName string `json:"rca_name"`
 
 	// PEP list entries backing this hit.
