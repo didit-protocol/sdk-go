@@ -183,12 +183,22 @@ func paramsMethods(t *testing.T) map[string]string {
 		t.Fatal(err)
 	}
 	var doc struct {
-		ParamsMethods map[string]string `json:"params_methods"`
+		ParamsMethods         map[string]string `json:"params_methods"`
+		UpcomingParamsMethods map[string]string `json:"upcoming_params_methods"`
 	}
 	if err := json.Unmarshal(data, &doc); err != nil {
 		t.Fatal(err)
 	}
-	return doc.ParamsMethods
+	// Only operations with a request body are looked up here, so an upcoming
+	// companion is required from the sync that brings the body.
+	methods := map[string]string{}
+	for name, companion := range doc.UpcomingParamsMethods {
+		methods[name] = companion
+	}
+	for name, companion := range doc.ParamsMethods {
+		methods[name] = companion
+	}
+	return methods
 }
 
 // clientMethodTypes returns the bound method type of every method reachable

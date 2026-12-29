@@ -129,6 +129,51 @@ func TestCompatParamsMethodThatNoLongerApplies(t *testing.T) {
 	}
 }
 
+// An upcoming entry changes nothing while the operation has no parameters, and
+// keeps the released signature from the sync that adds them on.
+func TestCompatUpcomingParamsMethod(t *testing.T) {
+	const upcoming = `{"upcoming_params_methods":{"things.delete":"delete_with_params"}}`
+	before := strings.Replace(compatDeleteSpec, `"requestBody":`, `"x-request-body":`, 1)
+	const released = "func (r *ThingsService) Delete(ctx context.Context, thingID string, opts ...option.RequestOption) error {"
+
+	now := generateCollapsed(t, writeCompatSpec(t, before, compatDeleteOverlay, upcoming))
+	without := generateCollapsed(t, writeCompatSpec(t, before, compatDeleteOverlay, `{}`))
+	for name, content := range without {
+		if now[name] != content {
+			t.Errorf("%s changed before the API has the parameters", name)
+		}
+	}
+	if !strings.Contains(now["things_gen.go"], released) {
+		t.Errorf("generated code lacks %q", released)
+	}
+
+	later := generateCollapsed(t, writeCompatSpec(t, compatDeleteSpec, compatDeleteOverlay, upcoming))
+	listed := generateCollapsed(t, writeCompatSpec(t, compatDeleteSpec, compatDeleteOverlay,
+		`{"params_methods":{"things.delete":"delete_with_params"}}`))
+	for name, content := range listed {
+		if later[name] != content {
+			t.Errorf("%s differs from what the same entry in params_methods generates", name)
+		}
+	}
+	if !strings.Contains(later["things_gen.go"], released) || !strings.Contains(later["things_gen.go"], ") DeleteWithParams(") {
+		t.Error("the sync did not keep Delete and add DeleteWithParams")
+	}
+}
+
+func TestCompatUpcomingParamsMethodErrors(t *testing.T) {
+	for _, tc := range []struct{ name, compat, want string }{
+		{"unknown operation", `{"upcoming_params_methods":{"things.archive":"archive_with_params"}}`, "upcoming_params_methods things.archive: no server operation"},
+		{"in both lists", `{"params_methods":{"things.delete":"delete_with_params"},"upcoming_params_methods":{"things.delete":"delete_with_params"}}`, "also in params_methods"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Generate(writeCompatSpec(t, compatDeleteSpec, compatDeleteOverlay, tc.compat))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want it to mention %q", err, tc.want)
+			}
+		})
+	}
+}
+
 const compatAliasSpec = `{"openapi":"3.0.0","paths":{
 	"/v3/things/{thing_id}/":{"get":{
 		"parameters":[{"name":"thing_id","in":"path","required":true,"schema":{"type":"string"}}],

@@ -18,6 +18,12 @@ func TestReleasedNamesCompile(t *testing.T) {
 	}
 	_ = deleteReport
 
+	// So was RegenerateKYBParty; the API adds an optional send_email.
+	regenerate := func(r *SessionsService, opts ...option.RequestOption) (*KYBKeyPeopleParty, error) {
+		return r.RegenerateKYBParty(context.Background(), "session-id-1", "party-uuid-1", opts...)
+	}
+	_ = regenerate
+
 	// The released types of the Travel Rule settings networks.
 	released := func(
 		TravelRuleSettingsDetailNetworksGtr, TravelRuleSettingsDetailNetworksTrust,
