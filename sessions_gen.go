@@ -1526,12 +1526,13 @@ func (r *SessionsService) UpdatePOAData(ctx context.Context, sessionID string, p
 // timeline. The user-profile aggregates linked to the session's `vendor_data`
 // update as well. Declining disables ongoing AML monitoring for the session;
 // re-approving re-enables it (from `Resubmitted`, `Declined`, or `Kyc Expired`)
-// when the workflow has monitoring turned on. Approving or declining a child
-// KYC that belongs to a KYB key-people check recomputes the parent business
-// session's status. Set `send_email: true` (with `email_address`) to notify the
-// user: a status notice for `Approved`/`Declined`, or a resubmission email
-// containing the verification link and per-step reasons for `Resubmitted`. To
-// check the email first, preview it with [Preview Decision
+// when the workflow has monitoring turned on. Approving, declining or returning
+// to review a child session that belongs to a KYB key-people check recomputes
+// the parent business session's status. Set `send_email: true` (with
+// `email_address`) to notify the user: a status notice for
+// `Approved`/`Declined`, or a resubmission email containing the verification
+// link and per-step reasons for `Resubmitted`. To check the email first,
+// preview it with [Preview Decision
 // Email](/sessions-api/preview-decision-email) (`Approved`, `Declined`) or
 // [Preview Resubmission Email](/sessions-api/preview-resubmission)
 // (`Resubmitted`) and pass its `preview_token` as `email_preview_token`: the
