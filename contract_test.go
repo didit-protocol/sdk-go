@@ -75,23 +75,31 @@ func TestContract(t *testing.T) {
 	}
 
 	// openapi/compatibility.json: a method released without parameters keeps
-	// that signature, and a companion method takes the parameters.
+	// that signature, and a companion method takes the parameters. The value
+	// says whether the companion must exist: one of upcoming_params_methods
+	// comes with the sync that brings the parameters, and from then on
+	// TestContractRequestModels requires it.
 	companions := map[string]bool{}
 	if data, err := os.ReadFile("openapi/compatibility.json"); err == nil {
 		var compat struct {
-			ParamsMethods map[string]string `json:"params_methods"`
+			ParamsMethods         map[string]string `json:"params_methods"`
+			UpcomingParamsMethods map[string]string `json:"upcoming_params_methods"`
 		}
 		if err := json.Unmarshal(data, &compat); err != nil {
 			t.Fatal(err)
 		}
-		for name, companion := range compat.ParamsMethods {
-			var parts []string
-			for _, seg := range strings.Split(name, ".") {
-				parts = append(parts, naming.Pascal(seg))
+		add := func(methods map[string]string, required bool) {
+			for name, companion := range methods {
+				var parts []string
+				for _, seg := range strings.Split(name, ".") {
+					parts = append(parts, naming.Pascal(seg))
+				}
+				parts[len(parts)-1] = naming.Pascal(companion)
+				companions[strings.Join(parts, ".")] = required
 			}
-			parts[len(parts)-1] = naming.Pascal(companion)
-			companions[strings.Join(parts, ".")] = true
 		}
+		add(compat.UpcomingParamsMethods, false)
+		add(compat.ParamsMethods, true)
 	}
 
 	got := map[string]bool{}
@@ -129,12 +137,13 @@ func TestContract(t *testing.T) {
 		}
 	}
 	for name := range got {
-		if _, ok := want[name]; !ok && !deprecated[name] && !companions[name] {
+		_, operation := want[name]
+		if _, companion := companions[name]; !operation && !deprecated[name] && !companion {
 			extra = append(extra, name)
 		}
 	}
-	for name := range companions {
-		if !got[name] {
+	for name, required := range companions {
+		if required && !got[name] {
 			missing = append(missing, name+" (openapi/compatibility.json)")
 		}
 	}
