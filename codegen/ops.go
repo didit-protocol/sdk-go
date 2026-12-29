@@ -101,6 +101,7 @@ func (g *Gen) buildServices() (*Service, error) {
 	}
 	var problems []string
 	kept := map[string]bool{}
+	upcoming := map[string]bool{}
 	for _, op := range g.spec.ServerOps() {
 		s := get(op.Naming.Resource)
 		m, err := g.buildMethod(op, s)
@@ -115,7 +116,22 @@ func (g *Gen) buildServices() (*Service, error) {
 				problems = append(problems, fmt.Sprintf("openapi/compatibility.json params_methods %s: %v", id, err))
 			}
 		}
+		if companion, ok := g.spec.Compat.UpcomingParamsMethods[id]; ok {
+			upcoming[id] = true
+			if _, both := g.spec.Compat.ParamsMethods[id]; both {
+				problems = append(problems, fmt.Sprintf("openapi/compatibility.json upcoming_params_methods %s: also in params_methods; keep one", id))
+			} else if m.Params != nil {
+				if err := g.keepWithoutParams(m, companion); err != nil {
+					problems = append(problems, fmt.Sprintf("openapi/compatibility.json upcoming_params_methods %s: %v", id, err))
+				}
+			}
+		}
 		s.Methods = append(s.Methods, m)
+	}
+	for _, id := range sortedKeys(g.spec.Compat.UpcomingParamsMethods) {
+		if !upcoming[id] {
+			problems = append(problems, fmt.Sprintf("openapi/compatibility.json upcoming_params_methods %s: no server operation has this name; delete the entry", id))
+		}
 	}
 	for _, id := range sortedKeys(g.spec.Compat.ParamsMethods) {
 		if !kept[id] {
