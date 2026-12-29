@@ -2057,12 +2057,12 @@ func (r *SessionsSignaturesService) Resend(ctx context.Context, sessionID string
 //
 // Re-check the signed documents of an E-signature step. Didit re-reads every
 // signed PDF, checks its SHA-256 and, for an Advanced (AES) signature,
-// validates the PAdES signature, the certificate, the revocation data and the
-// timestamp (a Simple signature has no digital signature, so only the file
-// integrity is checked), then saves the result in each signer's `validation`
-// and returns the updated items. Nothing is signed again. Send `signature_id`
-// to check one signer; without it, every signer of the step is checked, and the
-// call fails if any of them hasn't signed.
+// validates the PAdES signature, the certificate and the timestamp (a Simple
+// signature has no digital signature, so only the file integrity is checked),
+// then saves the result in each signer's `validation` and returns the updated
+// items. Nothing is signed again. Send `signature_id` to check one signer;
+// without it, every signer of the step is checked, and the call fails if any of
+// them hasn't signed.
 //
 // Your custom-access API key needs **Sessions** write and **Decisions** write
 // to save the updated result. You can revalidate without **Media** access. In
@@ -10245,9 +10245,10 @@ type SignatureResult struct {
 	// apply after.
 	Verdict SignatureResultVerdict `json:"verdict"`
 
-	// `simple` (default), `aes` or `qes` (Qualified electronic signature, QES, an
-	// add-on: a qualified trust service provider issues the signer a qualified
-	// certificate and signs after the signer enters the code it texts them).
+	// `simple` (default), `aes` or `qes` (Qualified electronic signature, QES, not
+	// available yet: a qualified trust service provider issues the signer a
+	// qualified certificate and signs after the signer enters the code it texts
+	// them).
 	Level SignatureResultLevel `json:"level"`
 
 	// `pdf` for a Simple signature, `pades` for Advanced (AES) and Qualified (QES).
@@ -10380,9 +10381,9 @@ const (
 )
 
 // SignatureResultLevel: `simple` (default), `aes` or `qes` (Qualified
-// electronic signature, QES, an add-on: a qualified trust service provider
-// issues the signer a qualified certificate and signs after the signer enters
-// the code it texts them).
+// electronic signature, QES, not available yet: a qualified trust service
+// provider issues the signer a qualified certificate and signs after the signer
+// enters the code it texts them).
 //
 // SignatureResultLevel is a string with known values below. The set is open:
 // other values may appear and never cause an error.

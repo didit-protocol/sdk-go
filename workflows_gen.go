@@ -214,8 +214,8 @@ type SimpleWorkflowFeature struct {
 	// [E-signature
 	// settings](/management-api/workflows/feature-configs#e-signature):
 	// `signature_level` accepts `simple` (the default, no ID verification, email or
-	// phone needed), `aes` and `qes` (Qualified, an add-on that is refused with
-	// `qes_not_available` while `signature_availability.qes` is `false`), and
+	// phone needed), `aes` and `qes` (Qualified, not available yet: it is refused
+	// with `qes_not_available` while `signature_availability.qes` is `false`), and
 	// workflow documents and their fields are managed in the console, so through
 	// the API send documents and fields per session with
 	// `signature_documents_source: "session"`. For `OCR`,
