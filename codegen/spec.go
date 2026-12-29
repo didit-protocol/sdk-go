@@ -114,6 +114,11 @@ type Compat struct {
 	// method itself keeps the signature without parameters it was released
 	// with.
 	ParamsMethods map[string]string `json:"params_methods"`
+	// UpcomingParamsMethods has the entries of ParamsMethods whose
+	// parameters the API contract does not have yet. The method stays as it
+	// is until a spec sync brings them; from that sync on the entry works
+	// like one of ParamsMethods. The operation must exist.
+	UpcomingParamsMethods map[string]string `json:"upcoming_params_methods"`
 	// TypeAliases maps a released type name to the generated type it is now
 	// an alias of.
 	TypeAliases map[string]TypeAlias `json:"type_aliases"`
