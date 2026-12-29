@@ -646,6 +646,31 @@ func syncSpecs(openapiDir string, downloads map[string][]byte, now time.Time, sd
 		output{"overlay.json", []byte(syncEncode(overlay, syncFileStyle))},
 		output{"deprecated-operations.json", []byte(syncEncode(deprecated, syncFileStyle) + "\n")},
 	)
+	// Remember a companion once its parameters arrive. Otherwise rolling the
+	// API back would silently remove a method from the released Go API.
+	compat, err := syncReadJSON(filepath.Join(openapiDir, "compatibility.json"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return syncResult{}, err
+	}
+	upcoming := compat.Get("upcoming_params_methods")
+	active := syncOrEmpty(compat.Get("params_methods"))
+	promoted := false
+	for _, name := range syncSortedKeys(upcoming) {
+		op := newOps.byKey[newServerNames[name]]
+		if op == nil || !syncTakesParams(op) {
+			continue
+		}
+		if !syncIsObject(active) || active.Has(name) {
+			return syncResult{}, fmt.Errorf("openapi/compatibility.json: cannot promote %s into params_methods", name)
+		}
+		active.Set(name, upcoming.Get(name))
+		syncDeleteKey(upcoming, name)
+		promoted = true
+	}
+	if promoted {
+		compat.Set("params_methods", active)
+		outputs = append(outputs, output{"compatibility.json", []byte(syncEncode(compat, syncFileStyle) + "\n")})
+	}
 	for _, o := range outputs {
 		if err := os.WriteFile(filepath.Join(openapiDir, o.name), o.data, 0o644); err != nil {
 			return syncResult{}, err
@@ -657,6 +682,33 @@ func syncSpecs(openapiDir string, downloads map[string][]byte, now time.Time, sd
 		breaking: breaking,
 		summary:  strings.TrimRight(strings.Join(lines, "\n"), " \t\r\n") + "\n",
 	}, nil
+}
+
+// syncTakesParams mirrors the inputs to buildParams. Path arguments,
+// authentication headers and request options don't need a companion.
+func syncTakesParams(op *syncOp) bool {
+	content := op.doc.Resolve(op.raw.Get("requestBody")).Get("content")
+	if content.Path("application/json", "schema") != nil || content.Path("multipart/form-data", "schema") != nil {
+		return true
+	}
+	operation := Operation{Doc: op.doc, Node: op.raw, PathItem: op.item}
+	for _, p := range operation.Parameters() {
+		switch p.Get("in").Text() {
+		case "query":
+			return true
+		case "header":
+			switch strings.ToLower(p.Get("name").Text()) {
+			case "content-type", "accept", "x-api-key":
+				continue
+			case "idempotency-key":
+				if !legacyIdempotencyKeyField[op.key] {
+					continue
+				}
+			}
+			return true
+		}
+	}
+	return false
 }
 
 func syncCodeList(names []string) string {

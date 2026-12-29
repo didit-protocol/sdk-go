@@ -1241,3 +1241,39 @@ func TestSyncEqual(t *testing.T) {
 		}
 	}
 }
+
+// A method first gains a companion, then loses its optional body. The last
+// sync must fail generation rather than silently dropping a released method.
+func TestSyncKeepsActivatedCompanion(t *testing.T) {
+	f := newSyncFixture(t)
+	const method = "things.delete"
+	const compat = "compatibility.json"
+	overlay := mustNode(t, compatDeleteOverlay)
+	const accountKey = "account GET /organizations/"
+	overlay.Get("operations").Set(accountKey, f.node("overlay.json").Path("operations", accountKey))
+	f.writeNode("overlay.json", overlay)
+	f.writeNode(compat, mustNode(t, `{"upcoming_params_methods":{"things.delete":"delete_with_params"},"type_aliases":{}}`))
+	before := strings.Replace(compatDeleteSpec, `"requestBody":`, `"x-request-body":`, 1)
+	f.writeNode("verification.json", mustNode(t, before))
+	if strings.Contains(f.generate()["things_gen.go"], "DeleteWithParams(") {
+		t.Fatal("companion generated before the body exists")
+	}
+	unrelated := mustNode(t, before)
+	unrelated.Set("info", mustNode(t, `{"title":"Only a title","version":"1"}`))
+	f.syncVerification(unrelated)
+	if !f.node(compat).Get("upcoming_params_methods").Has(method) {
+		t.Fatal("a path argument alone must not activate a companion")
+	}
+	f.syncVerification(mustNode(t, compatDeleteSpec))
+	if !strings.Contains(f.generate()["things_gen.go"], "DeleteWithParams(") {
+		t.Fatal("missing companion after adding the optional body")
+	}
+	active := f.node(compat)
+	if active.Get("upcoming_params_methods").Has(method) || active.Path("params_methods", method).Text() != "delete_with_params" || !active.Has("type_aliases") {
+		t.Error("sync did not promote the companion and preserve unrelated entries")
+	}
+	f.syncVerification(mustNode(t, before))
+	if _, err := Generate(f.root); err == nil || !strings.Contains(err.Error(), "params_methods "+method) {
+		t.Fatalf("rollback error = %v, want a compatibility error for %s", err, method)
+	}
+}
