@@ -548,8 +548,11 @@ type IDVerificationVerifyResponseIDVerification struct {
 	// they were read as a single text, plus the matching `*_document_number` when
 	// it is printed, and
 	// `legal_representative_name`/`legal_representative_document_number` for a
-	// minor's legal representative. A key is absent when the document does not
-	// print it.
+	// minor's legal representative. The backs of the 2000 and 2023 Greek ID cards
+	// add the father's given name only: `father_name` from the text printed in
+	// Latin letters and `father_name_non_latin` from the text printed in Greek
+	// letters. A key is absent when the document does not print it or it was not
+	// read.
 	ExtraFields map[string]any `json:"extra_fields"`
 
 	// Parsed machine-readable zone. An **empty object** (`{}`) when the document

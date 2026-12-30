@@ -1367,7 +1367,8 @@ func (r *SessionsService) UpdateKYBCompanyData(ctx context.Context, sessionID st
 // and immediately recomputes the `KYBKeyPeopleCheck` and the parent session
 // status, so the business session can settle and then be approved or declined.
 // Sending `is_skipped: false` puts the party back in scope and the check goes
-// back to waiting on it.
+// back to waiting on it, or to `In Review` for an owner company beyond the
+// workflow's `kyb_corporate_max_levels`.
 //
 // Unlike the applicant-facing skip in the hosted Key People screen, this
 // endpoint is **not** gated by the role's `allow_skip` setting - that flag
@@ -5634,9 +5635,12 @@ type SessionDecisionIDVerifications struct {
 	// `parents_names` when they were read as a single text, plus the matching
 	// `*_document_number` when it is printed, and
 	// `legal_representative_name`/`legal_representative_document_number` for a
-	// minor's legal representative. These keys are absent when the document does
-	// not print them, and the names (the legal representative's too) are `null`
-	// when the workflow returns `extra_fields` but not `last_name`.
+	// minor's legal representative. The backs of the 2000 and 2023 Greek ID cards
+	// add the father's given name only: `father_name` from the text printed in
+	// Latin letters and `father_name_non_latin` from the text printed in Greek
+	// letters. These keys are absent when the document does not print them or they
+	// were not read, and the names (the legal representative's too) are `null` when
+	// the workflow returns `extra_fields` but not `last_name`.
 	ExtraFields SessionDecisionIDVerificationsExtraFields `json:"extra_fields"`
 
 	// Parsed Machine-Readable Zone (MRZ) fields extracted from the document. `null`
@@ -6102,9 +6106,12 @@ const (
 // `parents_names` when they were read as a single text, plus the matching
 // `*_document_number` when it is printed, and
 // `legal_representative_name`/`legal_representative_document_number` for a
-// minor's legal representative. These keys are absent when the document does
-// not print them, and the names (the legal representative's too) are `null`
-// when the workflow returns `extra_fields` but not `last_name`.
+// minor's legal representative. The backs of the 2000 and 2023 Greek ID cards
+// add the father's given name only: `father_name` from the text printed in
+// Latin letters and `father_name_non_latin` from the text printed in Greek
+// letters. These keys are absent when the document does not print them or they
+// were not read, and the names (the legal representative's too) are `null` when
+// the workflow returns `extra_fields` but not `last_name`.
 type SessionDecisionIDVerificationsExtraFields struct {
 	DlCategories []string `json:"dl_categories"`
 	BloodGroup   string   `json:"blood_group"`
@@ -13519,7 +13526,15 @@ type SessionDecisionKeyPeopleChecks struct {
 	// (director, non-executive director, chairman, representative, authorized
 	// signatory or company officer).
 	ListedCompanyDeclaration SessionDecisionKeyPeopleChecksListedCompanyDeclaration `json:"listed_company_declaration"`
-	Warnings                 []map[string]any                                       `json:"warnings"`
+
+	// Key People warnings, each with `feature`, `risk`, `log_type`,
+	// `short_description`, `long_description`, `additional_data` and `node_id`.
+	// `risk` `KYB_OWNER_LEVEL_LIMIT` means an owner company was not checked because
+	// it is beyond the workflow's `kyb_corporate_max_levels` (in
+	// `additional_data.max_levels`): the company that declared it goes to `In
+	// Review`, unless another result declines it, and so do the companies above it
+	// while it is in review.
+	Warnings []map[string]any `json:"warnings"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
@@ -14167,7 +14182,9 @@ type SessionDecisionKeyPeopleChecksSubmittedParties struct {
 	KYCSessionURL    string                                                         `json:"kyc_session_url"`
 
 	// Child KYB sub-session id for corporate parties requiring verification. `null`
-	// otherwise.
+	// otherwise. Also `null` for an owner company beyond the workflow's
+	// `kyb_corporate_max_levels`: it is not checked, and the declaring company gets
+	// a `KYB_OWNER_LEVEL_LIMIT` warning that sends it to review.
 	KYBSubSessionID string `json:"kyb_sub_session_id"`
 
 	// Lifecycle status of the child KYB sub-session. `null` when no sub-session
@@ -16909,7 +16926,10 @@ type KYBKeyPeopleParty struct {
 	// The child KYC session was deleted, so it can never settle.
 	KYCSessionDeleted bool `json:"kyc_session_deleted"`
 
-	// Child KYB session (company parties).
+	// Child KYB session (company parties). Also `null` for an owner company beyond
+	// the workflow's `kyb_corporate_max_levels`: it is not checked, and the
+	// declaring company gets a `KYB_OWNER_LEVEL_LIMIT` warning that sends it to
+	// review.
 	KYBSubSessionID string `json:"kyb_sub_session_id"`
 
 	// Status of the child KYB session.
