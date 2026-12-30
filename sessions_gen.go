@@ -1470,14 +1470,15 @@ func (r *SessionsService) UpdatePOAData(ctx context.Context, sessionID string, p
 	return res, nil
 }
 
-// UpdateStatus: Approve, decline, or request resubmission for a verification
-// session.
+// UpdateStatus: Approve, decline, resubmit, or return a verification session to
+// review.
 //
-// Manually override the final decision of a KYC or KYB verification session.
-// Set `new_status` to `Approved` or `Declined` to record a manual decision, or
-// to `Resubmitted` to clear specific verification steps and let the user redo
-// them through the same verification URL. The endpoint accepts both user (KYC)
-// and business (KYB) session IDs.
+// Manually override the decision of a KYC or KYB verification session. Set
+// `new_status` to `Approved` or `Declined` to record a manual decision, or to
+// `Resubmitted` to clear specific verification steps and let the user redo them
+// through the same verification URL. Set it to `In Review` to return an
+// `Approved` or `Declined` session to review. The endpoint accepts both user
+// (KYC) and business (KYB) session IDs.
 //
 // Call it once a session has reached a reviewable state: the current status
 // must be `Approved`, `Declined`, `In Review`, `Kyc Expired`, `Abandoned`, or
@@ -1487,6 +1488,15 @@ func (r *SessionsService) UpdatePOAData(ctx context.Context, sessionID string, p
 // decisions). The eligible-state check runs before body validation, so an
 // ineligible session returns the `Wrong Current Status` error even when the
 // payload is also invalid.
+//
+// `In Review` is accepted only when the current status is `Approved` or
+// `Declined`; from any other status it returns `400`. The session then waits
+// for a new decision and its check results stay as they are. `comment` is
+// optional, as for every status. The person gets no email: `send_email: true`,
+// or `email_preview_token`, `nodes_to_resubmit` or `link_to_session_id` in the
+// body (even empty), returns `400`. `Approved` and `Declined` are therefore not
+// the last word: `In Review` can come after either, so keep processing
+// `status.updated` after a decision and act on the latest status.
 //
 // For `Resubmitted`, pass `nodes_to_resubmit` to choose which workflow steps
 // the user must redo, or omit it to auto-select existing feature attempts in a
@@ -1508,20 +1518,22 @@ func (r *SessionsService) UpdatePOAData(ctx context.Context, sessionID string, p
 // face can be resubmitted: naming a face step, or an ID step that accepts no
 // document, returns `400`.
 //
-// Every call that changes the status fires the `status.updated`
-// [webhook](/integration/webhooks) once the change commits and appends an
-// activity entry (with actor attribution and your `comment`) to the session's
-// `reviews`, visible in [Get Decision](#get-/v3/session/-sessionId-/decision/)
-// and in the console activity timeline. The user-profile aggregates linked to
-// the session's `vendor_data` update as well. Declining disables ongoing AML
-// monitoring for the session; re-approving re-enables it (from `Resubmitted`,
-// `Declined`, or `Kyc Expired`) when the workflow has monitoring turned on.
-// Approving or declining a child KYC that belongs to a KYB key-people check
-// recomputes the parent business session's status. Set `send_email: true` (with
-// `email_address`) to notify the user: a status notice for
-// `Approved`/`Declined`, or a resubmission email containing the verification
-// link and per-step reasons for `Resubmitted`. To check the email first,
-// preview it with [Preview Decision
+// Every call that changes the status fires one `status.updated`
+// [webhook](/integration/webhooks), with the new status, once the change
+// commits (unless the status changes again before the webhook is created: then
+// you may receive only the later status) and appends an activity entry (with
+// actor attribution and your `comment`) to the session's `reviews`, visible in
+// [Get Decision](#get-/v3/session/-sessionId-/decision/) and in the console
+// activity timeline. The user-profile aggregates linked to the session's
+// `vendor_data` update as well. Declining disables ongoing AML monitoring for
+// the session; re-approving re-enables it (from `Resubmitted`, `Declined`, or
+// `Kyc Expired`) when the workflow has monitoring turned on. Approving,
+// declining or returning to review a child session that belongs to a KYB
+// key-people check recomputes the parent business session's status. Set
+// `send_email: true` (with `email_address`) to notify the user: a status notice
+// for `Approved`/`Declined`, or a resubmission email containing the
+// verification link and per-step reasons for `Resubmitted`. To check the email
+// first, preview it with [Preview Decision
 // Email](/sessions-api/preview-decision-email) (`Approved`, `Declined`) or
 // [Preview Resubmission Email](/sessions-api/preview-resubmission)
 // (`Resubmitted`) and pass its `preview_token` as `email_preview_token`: the
@@ -4578,6 +4590,8 @@ type SessionDecision struct {
 	// Terminal values are `Approved`, `Declined`, `In Review`, `Expired`, `Kyc
 	// Expired`, and `Abandoned`; `Not Started`, `In Progress`, `Awaiting User`, and
 	// `Resubmitted` indicate the session is still moving through the workflow.
+	// `Approved` and `Declined` can still change: a reviewer or [Update Session
+	// Status](/sessions-api/update-status) can return either to `In Review`.
 	Status SessionDecisionStatus `json:"status"`
 
 	// Present when a reviewer set `status` by hand. `null` when the status is the
@@ -5005,7 +5019,9 @@ const (
 // rolled-up workflow result. Terminal values are `Approved`, `Declined`, `In
 // Review`, `Expired`, `Kyc Expired`, and `Abandoned`; `Not Started`, `In
 // Progress`, `Awaiting User`, and `Resubmitted` indicate the session is still
-// moving through the workflow.
+// moving through the workflow. `Approved` and `Declined` can still change: a
+// reviewer or [Update Session Status](/sessions-api/update-status) can return
+// either to `In Review`.
 //
 // SessionDecisionStatus is a string with known values below. The set is open:
 // other values may appear and never cause an error.
@@ -13462,6 +13478,24 @@ type SessionDecisionKeyPeopleChecks struct {
 	Status string `json:"status"`
 	NodeID string `json:"node_id"`
 
+	// Ownership percentage below which a person declared as a UBO isn't asked to
+	// verify for that role, as set for this step in the workflow version the
+	// session used. A person whose stated ownership is lower keeps the UBO role and
+	// is still listed. When no ownership is stated, the threshold exempts nobody.
+	// It doesn't apply to companies. Later workflow edits do not change it. `0`
+	// exempts nobody. `null` when the workflow version or the step can't be
+	// determined.
+	KYBUBOOwnershipThreshold int64 `json:"kyb_ubo_ownership_threshold"`
+
+	// Ownership percentage below which a person declared as a shareholder isn't
+	// asked to verify for that role, as set for this step in the workflow version
+	// the session used. A person whose stated ownership is lower keeps the
+	// shareholder role and is still listed. When no ownership is stated, the
+	// threshold exempts nobody. It doesn't apply to companies. Later workflow edits
+	// do not change it. `0` exempts nobody. `null` when the workflow version or the
+	// step can't be determined.
+	KYBShareholderOwnershipThreshold int64 `json:"kyb_shareholder_ownership_threshold"`
+
 	// Parties discovered via the registry check.
 	Registry SessionDecisionKeyPeopleChecksRegistry `json:"registry"`
 
@@ -19041,35 +19075,39 @@ func (r *SessionsUpdatePOADataResponsePOAParsedAddress) UnmarshalJSON(data []byt
 // SessionsUpdateStatusParams holds the parameters of
 // Client.Sessions.UpdateStatus.
 type SessionsUpdateStatusParams struct {
-	// Target status. `Approved` and `Declined` record a final manual decision (each
-	// can also overturn the other). `Resubmitted` clears the selected steps and
-	// sends the session back to the user. Any other value returns `400`. Required.
+	// Target status. `Approved` and `Declined` record a manual decision (each can
+	// also overturn the other). `Resubmitted` clears the selected steps and sends
+	// the session back to the user. `In Review` returns a decided session to review
+	// and is accepted only when the current status is `Approved` or `Declined`. Any
+	// other value returns `400`. Required.
 	NewStatus SessionsUpdateStatusParamsNewStatus `json:"new_status"`
 
-	// Free-text reason for the change, stored on the session's review trail and
-	// returned in the `reviews` array of [Get
+	// Optional free-text reason for the change, stored with who made it on the
+	// session's review trail and returned in the `reviews` array of [Get
 	// Decision](#get-/v3/session/-sessionId-/decision/). For example `Duplicated
 	// user`.
 	Comment Opt[string] `json:"comment"`
 
 	// Workflow steps the user must redo. Only acted on when `new_status` is
-	// `Resubmitted`. For `Approved`/`Declined` the entries are still
-	// schema-validated (an invalid `feature` value returns `400`) but schema-valid
-	// entries are semantically ignored. If omitted, the server auto-selects
-	// existing OCR, Liveness, Face Match, POA, Phone, Email, AML, Database
-	// Validation, and Questionnaire attempts whose status is `Declined`, `In
-	// Review`, `Not Finished`, or `Expired` (NFC, IP analysis, age estimation, face
-	// search, and KYB document attempts are never auto-selected; non-face-match
-	// face attempts are selected as `LIVENESS`) - features the user never attempted
-	// (no recorded attempt) are NOT selected, so a session with zero attempts
-	// returns `400` ("No features found that need resubmission") even though
-	// nothing was approved; pass `nodes_to_resubmit` explicitly in that case. Steps
-	// are executed in workflow-graph order regardless of the order you send them.
-	// `KYB_REGISTRY`, `KYB_KEY_PEOPLE`, and the `KYB` alias are rejected with `400`
-	// - those parent checks recompute from their child KYC sessions.
+	// `Resubmitted`. Returns `400` with `In Review`, even when empty. For
+	// `Approved`/`Declined` the entries are still schema-validated (an invalid
+	// `feature` value returns `400`) but schema-valid entries are semantically
+	// ignored. If omitted, the server auto-selects existing OCR, Liveness, Face
+	// Match, POA, Phone, Email, AML, Database Validation, and Questionnaire
+	// attempts whose status is `Declined`, `In Review`, `Not Finished`, or
+	// `Expired` (NFC, IP analysis, age estimation, face search, and KYB document
+	// attempts are never auto-selected; non-face-match face attempts are selected
+	// as `LIVENESS`) - features the user never attempted (no recorded attempt) are
+	// NOT selected, so a session with zero attempts returns `400` ("No features
+	// found that need resubmission") even though nothing was approved; pass
+	// `nodes_to_resubmit` explicitly in that case. Steps are executed in
+	// workflow-graph order regardless of the order you send them. `KYB_REGISTRY`,
+	// `KYB_KEY_PEOPLE`, and the `KYB` alias are rejected with `400` - those parent
+	// checks recompute from their child KYC sessions.
 	NodesToResubmit Opt[[]SessionsUpdateStatusParamsNodesToResubmit] `json:"nodes_to_resubmit"`
 
-	// Whether to email the user about the change. Requires `email_address`. For
+	// Whether to email the user about the change. Requires `email_address`. `true`
+	// returns `400` with `In Review`, which sends no email. For
 	// `Approved`/`Declined` the user receives a status notice; for `Resubmitted`
 	// the email includes the verification link and the per-step resubmission
 	// reasons.
@@ -19087,11 +19125,12 @@ type SessionsUpdateStatusParams struct {
 	// Email](/sessions-api/preview-decision-email) (for `Approved` and `Declined`)
 	// or [Preview Resubmission Email](/sessions-api/preview-resubmission) (for
 	// `Resubmitted`): its `preview_token`. Valid only with `send_email: true`;
-	// without it the request returns `400`. The recipient, language, session
-	// status, sender and email (and, for a resubmission, the selected steps) must
-	// still match the preview, and the receipt expires after 15 minutes. Otherwise
-	// the request returns `409` before the session changes or an email is sent.
-	// Existing integrations may omit this field.
+	// without it the request returns `400`. Returns `400` with `In Review`. The
+	// recipient, language, session status, sender and email (and, for a
+	// resubmission, the selected steps) must still match the preview, and the
+	// receipt expires after 15 minutes. Otherwise the request returns `409` before
+	// the session changes or an email is sent. Existing integrations may omit this
+	// field.
 	EmailPreviewToken Opt[string] `json:"email_preview_token"`
 
 	// Optional UUID of another live KYC verification in the same application.
@@ -19114,9 +19153,10 @@ func (r SessionsUpdateStatusParams) MarshalJSON() ([]byte, error) {
 }
 
 // SessionsUpdateStatusParamsNewStatus: Target status. `Approved` and `Declined`
-// record a final manual decision (each can also overturn the other).
-// `Resubmitted` clears the selected steps and sends the session back to the
-// user. Any other value returns `400`.
+// record a manual decision (each can also overturn the other). `Resubmitted`
+// clears the selected steps and sends the session back to the user. `In Review`
+// returns a decided session to review and is accepted only when the current
+// status is `Approved` or `Declined`. Any other value returns `400`.
 //
 // SessionsUpdateStatusParamsNewStatus is a string with known values below. The
 // set is open: other values may appear and never cause an error.
@@ -19127,6 +19167,7 @@ const (
 	SessionsUpdateStatusParamsNewStatusApproved    SessionsUpdateStatusParamsNewStatus = "Approved"
 	SessionsUpdateStatusParamsNewStatusDeclined    SessionsUpdateStatusParamsNewStatus = "Declined"
 	SessionsUpdateStatusParamsNewStatusResubmitted SessionsUpdateStatusParamsNewStatus = "Resubmitted"
+	SessionsUpdateStatusParamsNewStatusInReview    SessionsUpdateStatusParamsNewStatus = "In Review"
 )
 
 // SessionsUpdateStatusParamsNodesToResubmit is a request object.
