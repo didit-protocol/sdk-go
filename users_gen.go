@@ -466,7 +466,10 @@ type UsersCreateParams struct {
 	// Date of birth in `YYYY-MM-DD` format.
 	DateOfBirth Opt[string] `json:"date_of_birth"`
 
-	// Initial lifecycle status. Defaults to `ACTIVE`.
+	// Initial lifecycle status. Defaults to `ACTIVE`. `BLOCKED` also adds the
+	// `vendor_data` to the system blocklist, as a later change to `BLOCKED` does,
+	// so new sessions for it are refused. It can't be combined with
+	// `send_verification_link: true`.
 	Status Opt[UsersCreateParamsStatus] `json:"status"`
 
 	// Arbitrary JSON object you attach to the user. Defaults to `{}`. If
@@ -531,6 +534,9 @@ func (r UsersCreateParams) MarshalJSON() ([]byte, error) {
 }
 
 // UsersCreateParamsStatus: Initial lifecycle status. Defaults to `ACTIVE`.
+// `BLOCKED` also adds the `vendor_data` to the system blocklist, as a later
+// change to `BLOCKED` does, so new sessions for it are refused. It can't be
+// combined with `send_verification_link: true`.
 //
 // UsersCreateParamsStatus is a string with known values below. The set is open:
 // other values may appear and never cause an error.
