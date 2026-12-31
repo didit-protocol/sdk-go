@@ -8590,13 +8590,28 @@ type SessionDecisionPOAVerifications struct {
 	// Name of the document issuer
 	Issuer string `json:"issuer"`
 
-	// Document issue date (`YYYY-MM-DD`). When a utility bill, bank statement, or
-	// other POA document omits an explicit issuance date, falls back in order to
-	// the billing/service/statement period end date (or the commencement/effective
-	// date on a lease, rental, or insurance agreement), the first day of the
+	// Document issue date (`YYYY-MM-DD`). The issue date when the document shows
+	// one (on a utility bill only when it is labelled as one), otherwise its
+	// labelled print or generation date (any document type). When a utility bill or
+	// bank statement shows both a print date and the end of its billing or
+	// statement period, the older of the two is used. When a utility bill, bank
+	// statement, or other POA document has neither, falls back in order to the
+	// billing/service/statement period end date (or the commencement/effective date
+	// on a lease, rental, or insurance agreement), the first day of the
 	// billing/reference month (`YYYY-MM-01`), or (for utility bills only) a
 	// conservative estimate 30 days before the payment due date.
+	// `issue_date_source` names the date used.
 	IssueDate string `json:"issue_date"`
+
+	// Which date `issue_date` was taken from: `issue` (issue date; on a utility
+	// bill only a labelled one), `print` (labelled print or generation date),
+	// `billing_period_end` (end of the billing, service or statement period, or the
+	// commencement/effective date of an agreement), `reference_month` (first day of
+	// the billing or reference month) or `due_date` (30 days before the payment due
+	// date, utility bills only). `null` when there is no usable date (a billing
+	// date more than 7 days in the future is not used), on records saved before the
+	// source was stored, and after a reviewer changes the date.
+	IssueDateSource SessionDecisionPOAVerificationsIssueDateSource `json:"issue_date_source"`
 
 	// Expiration date of the document, if available
 	ExpirationDate string `json:"expiration_date"`
@@ -8805,6 +8820,29 @@ type SessionDecisionPOAVerificationsDocumentMetadataOverlayManipulationManipulat
 func (r *SessionDecisionPOAVerificationsDocumentMetadataOverlayManipulationManipulatedRegions) UnmarshalJSON(data []byte) error {
 	return unmarshalResponse(data, r, &r.JSON)
 }
+
+// SessionDecisionPOAVerificationsIssueDateSource: Which date `issue_date` was
+// taken from: `issue` (issue date; on a utility bill only a labelled one),
+// `print` (labelled print or generation date), `billing_period_end` (end of the
+// billing, service or statement period, or the commencement/effective date of
+// an agreement), `reference_month` (first day of the billing or reference
+// month) or `due_date` (30 days before the payment due date, utility bills
+// only). `null` when there is no usable date (a billing date more than 7 days
+// in the future is not used), on records saved before the source was stored,
+// and after a reviewer changes the date.
+//
+// SessionDecisionPOAVerificationsIssueDateSource is a string with known values
+// below. The set is open: other values may appear and never cause an error.
+type SessionDecisionPOAVerificationsIssueDateSource string
+
+// Known values of SessionDecisionPOAVerificationsIssueDateSource.
+const (
+	SessionDecisionPOAVerificationsIssueDateSourceIssue            SessionDecisionPOAVerificationsIssueDateSource = "issue"
+	SessionDecisionPOAVerificationsIssueDateSourcePrint            SessionDecisionPOAVerificationsIssueDateSource = "print"
+	SessionDecisionPOAVerificationsIssueDateSourceBillingPeriodEnd SessionDecisionPOAVerificationsIssueDateSource = "billing_period_end"
+	SessionDecisionPOAVerificationsIssueDateSourceReferenceMonth   SessionDecisionPOAVerificationsIssueDateSource = "reference_month"
+	SessionDecisionPOAVerificationsIssueDateSourceDueDate          SessionDecisionPOAVerificationsIssueDateSource = "due_date"
+)
 
 // SessionDecisionPOAVerificationsPOAParsedAddress: Structured, geocoded
 // breakdown of the proof of address document address. When the address was read
@@ -9273,12 +9311,18 @@ type SessionDecisionPOAVerificationsWarnings struct {
 	// value matching its module (e.g. `PHONE` inside
 	// `phone_verifications[].warnings`), but the enum above is authoritative across
 	// all feature warnings on the decision payload.
-	Feature          SessionDecisionPOAVerificationsWarningsFeature `json:"feature"`
-	Risk             string                                         `json:"risk"`
-	AdditionalData   map[string]any                                 `json:"additional_data"`
-	LogType          string                                         `json:"log_type"`
-	ShortDescription string                                         `json:"short_description"`
-	LongDescription  string                                         `json:"long_description"`
+	Feature SessionDecisionPOAVerificationsWarningsFeature `json:"feature"`
+	Risk    string                                         `json:"risk"`
+
+	// Extra context for some risks. `POA_DOCUMENT_EXPIRED` includes
+	// `expiration_reason` (`printed_expiration` or `age_window`), `document_type`,
+	// `document_subtype` and `issue_date`, `issue_date_source` when it is known,
+	// plus `expiration_date` on the `printed_expiration` path or `max_age_months`
+	// on the `age_window` path. `null` for most risks.
+	AdditionalData   map[string]any `json:"additional_data"`
+	LogType          string         `json:"log_type"`
+	ShortDescription string         `json:"short_description"`
+	LongDescription  string         `json:"long_description"`
 
 	// The workflow graph node ID that generated this warning
 	NodeID string `json:"node_id"`
