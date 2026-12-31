@@ -92,12 +92,13 @@ type AnalyticsRetrieveParams struct {
 	// Comma-separated widget keys, answered in this order. Keys the scope does not
 	// accept are dropped; when none is left you get the scope's defaults. KYC:
 	// `kyc_sessions_volume`, `kyc_warning_insights`, `kyc_id_locations`,
-	// `kyc_ip_locations`, `kyc_workflow_funnel`, `kyc_average_verification_time`,
-	// `kyc_conversion_rate`, `kyc_conversion_by_country`,
-	// `kyc_resubmission_insights`, `kyc_original_status_distribution`,
-	// `kyc_database_validation_coverage`, `kyc_database_validation_latency`,
-	// `kyc_demographics`, `kyc_device_details`. KYB: `kyb_sessions_volume`,
-	// `kyb_workflow_funnel`, `kyb_average_verification_time`, `kyb_ip_locations`,
+	// `kyc_ip_locations`, `kyc_workflow_funnel`, `kyc_verification_funnel`,
+	// `kyc_average_verification_time`, `kyc_conversion_rate`,
+	// `kyc_conversion_by_country`, `kyc_resubmission_insights`,
+	// `kyc_original_status_distribution`, `kyc_database_validation_coverage`,
+	// `kyc_database_validation_latency`, `kyc_demographics`, `kyc_device_details`.
+	// KYB: `kyb_sessions_volume`, `kyb_workflow_funnel`,
+	// `kyb_average_verification_time`, `kyb_ip_locations`,
 	// `kyb_business_country_distribution`, `kyb_warning_insights`,
 	// `kyb_conversion_rate`, `kyb_conversion_by_country`, `kyb_industry_breakdown`,
 	// `kyb_resubmission_insights`, `kyb_original_status_distribution`,
@@ -169,8 +170,9 @@ const (
 type AnalyticsRetrieveResponse struct {
 	// One point per day, from the first day with sessions in the range to
 	// `end_date`. Always daily, whatever `grouping_mode` says.
-	DataPoints       []ApplicationAnalyticsDataPoint      `json:"data_points"`
-	RequestBreakdown ApplicationAnalyticsRequestBreakdown `json:"request_breakdown"`
+	DataPoints         []ApplicationAnalyticsDataPoint                   `json:"data_points"`
+	RequestBreakdown   ApplicationAnalyticsRequestBreakdown              `json:"request_breakdown"`
+	StandaloneAPIStats map[string]ApplicationAnalyticsStandaloneAPIStats `json:"standalone_api_stats"`
 
 	// Daily points for the period of the same length right before `start_date`.
 	PreviousDataPoints       []ApplicationAnalyticsDataPoint      `json:"previous_data_points"`
@@ -318,6 +320,37 @@ type ApplicationAnalyticsRequestBreakdown struct {
 
 // UnmarshalJSON decodes ApplicationAnalyticsRequestBreakdown leniently.
 func (r *ApplicationAnalyticsRequestBreakdown) UnmarshalJSON(data []byte) error {
+	return unmarshalResponse(data, r, &r.JSON)
+}
+
+// ApplicationAnalyticsStandaloneAPIStats is a response object.
+type ApplicationAnalyticsStandaloneAPIStats struct {
+	// Standalone API calls of this service.
+	Total int64 `json:"total"`
+
+	// Sessions `Approved` or `Kyc Expired`.
+	Approved int64 `json:"approved"`
+
+	// Sessions `Declined`.
+	Declined int64 `json:"declined"`
+
+	// Sessions `Expired` or `Abandoned`.
+	Canceled int64 `json:"canceled"`
+
+	// Sessions `Not Started` or `In Progress`. Unlike `total_pending` in
+	// `request_breakdown`, it does not include `in_review`.
+	Pending int64 `json:"pending"`
+
+	// Sessions `In Review`.
+	InReview int64 `json:"in_review"`
+
+	// JSON describes the decoded object: raw JSON, present, null and unknown
+	// fields.
+	JSON ResponseJSON `json:"-"`
+}
+
+// UnmarshalJSON decodes ApplicationAnalyticsStandaloneAPIStats leniently.
+func (r *ApplicationAnalyticsStandaloneAPIStats) UnmarshalJSON(data []byte) error {
 	return unmarshalResponse(data, r, &r.JSON)
 }
 
@@ -810,9 +843,32 @@ type ApplicationAnalyticsWidget struct {
 	// How the `*_time_series` lists are grouped: `day` for up to 14 days, `week` up
 	// to 90, `month` beyond. Measured from the first day with sessions in the
 	// range.
-	GroupingMode               ApplicationAnalyticsWidgetGroupingMode        `json:"grouping_mode"`
-	DataPoints                 []ApplicationAnalyticsDataPoint               `json:"data_points"`
-	RequestBreakdown           ApplicationAnalyticsRequestBreakdown          `json:"request_breakdown"`
+	GroupingMode       ApplicationAnalyticsWidgetGroupingMode            `json:"grouping_mode"`
+	DataPoints         []ApplicationAnalyticsDataPoint                   `json:"data_points"`
+	RequestBreakdown   ApplicationAnalyticsRequestBreakdown              `json:"request_breakdown"`
+	StandaloneAPIStats map[string]ApplicationAnalyticsStandaloneAPIStats `json:"standalone_api_stats"`
+
+	// `verification_funnel` widget: sessions created in the range.
+	Created int64 `json:"created"`
+
+	// `verification_funnel` widget: `created` minus the sessions that are `Not
+	// Started` or `Expired`. Includes standalone API calls, which have no link to
+	// open.
+	Started int64 `json:"started"`
+
+	// `verification_funnel` widget: sessions that reached a result (`Approved`,
+	// `Kyc Expired`, `Declined` or `In Review`).
+	Submitted int64 `json:"submitted"`
+
+	// `verification_funnel` widget: sessions `Approved` or `Kyc Expired`.
+	Approved int64 `json:"approved"`
+
+	// `verification_funnel` widget: workflow step with the highest drop rate, for
+	// example `LIVENESS`. A step's drop rate is the sessions that stopped right
+	// before it, as a percentage of all sessions that entered a workflow, rounded
+	// to one decimal. When steps tie after rounding, the first by name is returned.
+	// `null` when there is no workflow data or every rate rounds to 0.
+	LargestDropStep            string                                        `json:"largest_drop_step"`
 	PreviousDataPoints         []ApplicationAnalyticsDataPoint               `json:"previous_data_points"`
 	PreviousRequestBreakdown   ApplicationAnalyticsRequestBreakdown          `json:"previous_request_breakdown"`
 	ConversionRate             float64                                       `json:"conversion_rate"`
@@ -877,6 +933,7 @@ type ApplicationAnalyticsWidgetKind string
 const (
 	ApplicationAnalyticsWidgetKindSessionsVolume              ApplicationAnalyticsWidgetKind = "sessions_volume"
 	ApplicationAnalyticsWidgetKindWorkflowFunnel              ApplicationAnalyticsWidgetKind = "workflow_funnel"
+	ApplicationAnalyticsWidgetKindVerificationFunnel          ApplicationAnalyticsWidgetKind = "verification_funnel"
 	ApplicationAnalyticsWidgetKindAverageVerificationTime     ApplicationAnalyticsWidgetKind = "average_verification_time"
 	ApplicationAnalyticsWidgetKindCountryDistribution         ApplicationAnalyticsWidgetKind = "country_distribution"
 	ApplicationAnalyticsWidgetKindWarningInsights             ApplicationAnalyticsWidgetKind = "warning_insights"
