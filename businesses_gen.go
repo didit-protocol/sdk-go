@@ -341,7 +341,9 @@ type BusinessesCreateParams struct {
 	// Country of incorporation (ISO 3166-1 alpha-2, e.g. `GB`, `US`).
 	CountryCode Opt[string] `json:"country_code"`
 
-	// Initial lifecycle status. Defaults to `ACTIVE`.
+	// Initial lifecycle status. Defaults to `ACTIVE`. `BLOCKED` also adds the
+	// `vendor_data` to the system blocklist, as a later change to `BLOCKED` does,
+	// so new sessions for it are refused.
 	Status Opt[BusinessesCreateParamsStatus] `json:"status"`
 
 	// Arbitrary JSON object you attach to the business. Defaults to `{}`.
@@ -354,6 +356,8 @@ func (r BusinessesCreateParams) MarshalJSON() ([]byte, error) {
 }
 
 // BusinessesCreateParamsStatus: Initial lifecycle status. Defaults to `ACTIVE`.
+// `BLOCKED` also adds the `vendor_data` to the system blocklist, as a later
+// change to `BLOCKED` does, so new sessions for it are refused.
 //
 // BusinessesCreateParamsStatus is a string with known values below. The set is
 // open: other values may appear and never cause an error.
