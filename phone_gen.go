@@ -35,7 +35,7 @@ type PhoneService struct {
 
 // AssessRisk: Risk-score a phone number.
 //
-// Look up a phone number without sending an OTP, at one of three tiers chosen
+// Look up a phone number without sending an OTP, at one of two tiers chosen
 // with `tier`. The endpoint creates an API session and returns its id as
 // `request_id`.
 //
@@ -50,9 +50,12 @@ type PhoneService struct {
 //     basic lookup plus the `phone_intelligence` block: the 0-100 risk score,
 //     phone-type risk, the trust and network-stability indexes, porting
 //     signals and `reachability`.
-//   - `social` (social profiles, $0.05): everything in the basic lookup plus
-//     the `phone_social` block, the online platforms the number is registered
-//     on. No `phone_intelligence` block.
+//
+// **Social profiles add-on.** Social profiles are not a tier. Send
+// `enable_social: true` with the `risk` tier to add the `phone_social` block,
+// the online platforms the number is registered on, for $0.05 on top of the
+// $0.04: $0.09 in total. A `basic` lookup with `enable_social: true` is refused
+// with `400`.
 //
 // **Decision.** The top-level `status` mirrors `phone.status`. It is normally
 // `Approved`; the risk evaluation can produce `In Review` or `Declined`.
@@ -66,22 +69,23 @@ type PhoneService struct {
 // **Compatibility aliases.** Live responses expose the normalized intelligence
 // object as both `phone.phone_intelligence` and `phone.enrichment`. The values
 // are identical. New integrations can read `phone.enrichment`. Both keys are
-// absent on the `basic` and `social` tiers and when no usable intelligence data
-// was returned.
+// absent on the `basic` tier and when no usable intelligence data was returned.
 //
 // **Billing.** Each tier bills its own price once: a basic lookup $0.006, a
-// risk and intelligence lookup $0.04, a social profiles lookup $0.05. A number
-// the prefilter rejects - an invalid number, or a fixed line where only mobile
-// is allowed - is answered without a paid lookup and is not billed. A risk and
-// intelligence lookup that returns no intelligence data, and a social profiles
-// lookup whose check could not be completed, are not billed either. Phone
-// lookups are Phone usage, including the `enable_social` add-on on the risk
-// tier: the free credit pays them only up to $1 a month, shared with phone
-// verification codes, messages and the other Phone lookups. On a directly
-// billed Free plan, what the $1 does not cover is paid from your top-up
-// balance; Growth and Scale included credit pays for Phone in full. A request
-// is refused with `403` for insufficient funding when neither eligible credit
-// nor available [AWS Marketplace
+// risk and intelligence lookup $0.04. The social profiles add-on bills $0.05
+// when its check completes: with it, a request costs $0.09 when both are
+// billed, and $0.05 when only the social profiles are billed because the lookup
+// returned no intelligence data. A number the prefilter rejects - an invalid
+// number, or a fixed line where only mobile is allowed - is answered without a
+// paid lookup and is not billed. A risk and intelligence lookup that returns no
+// intelligence data, and a social profiles check that could not be completed,
+// are not billed either. Phone lookups are Phone usage, including the
+// `enable_social` add-on on the risk tier: the free credit pays them only up to
+// $1 a month, shared with phone verification codes, messages and the other
+// Phone lookups. On a directly billed Free plan, what the $1 does not cover is
+// paid from your top-up balance; Growth and Scale included credit pays for
+// Phone in full. A request is refused with `403` for insufficient funding when
+// neither eligible credit nor available [AWS Marketplace
 // funding](/console/billing#pay-through-aws-marketplace) covers the lookup and
 // its add-on.
 //
@@ -99,11 +103,10 @@ type PhoneService struct {
 // **Social footprint.** `phone_social` lists the online platforms this number
 // is registered on, with per-category counts and any profile details available.
 // `profiles_registered: 0` means the platforms were checked and the number was
-// found on none of them - a valid, billable answer. Ask for it with `tier:
-// "social"`, or add it to a risk and intelligence lookup with `enable_social:
-// true`, which bills $0.05 on top of the $0.04. The block is absent when it was
-// not requested or the check could not be completed, and it is not billed in
-// that case.
+// found on none of them - a valid, billable answer. Add it to a risk and
+// intelligence lookup with `enable_social: true`, which bills $0.05 on top of
+// the $0.04. The block is absent when it was not requested or the check could
+// not be completed, and it is not billed in that case.
 //
 //	POST /v3/phone/risk/
 func (r *PhoneService) AssessRisk(ctx context.Context, params PhoneRiskRequest, opts ...option.RequestOption) (*PhoneRiskResponse, error) {
@@ -1825,9 +1828,9 @@ type PhoneRiskRequest struct {
 	// status, country and validity. It identifies the original carrier and flags
 	// temporary numbers when that information is available. `risk` ($0.04, the
 	// default) adds the `phone_intelligence` block: the 0-100 risk score,
-	// reachability and network intelligence. `social` ($0.05) adds the
-	// `phone_social` block instead. An invalid number, or a fixed line where only
-	// mobile is allowed, is answered without a paid lookup and is not billed.
+	// reachability and network intelligence. For social profiles, send
+	// `enable_social: true` with `risk`. An invalid number, or a fixed line where
+	// only mobile is allowed, is answered without a paid lookup and is not billed.
 	Tier Opt[PhoneRiskRequestTier] `json:"tier"`
 
 	// Optional ISO 3166-1 alpha-2 or alpha-3 country hint for intelligence
@@ -1845,8 +1848,8 @@ type PhoneRiskRequest struct {
 
 	// On the `risk` tier only: when true, also return the `phone_social` block,
 	// billed as one `phone_social` unit ($0.05) on top of the $0.04 risk and
-	// intelligence lookup. To get the social profiles without the risk lookup, send
-	// `tier: "social"` instead.
+	// intelligence lookup, $0.09 in total. With `tier: "basic"` the request is
+	// refused with `400`.
 	EnableSocial Opt[bool] `json:"enable_social"`
 }
 
@@ -1859,10 +1862,10 @@ func (r PhoneRiskRequest) MarshalJSON() ([]byte, error) {
 // current carrier, porting status, country and validity. It identifies the
 // original carrier and flags temporary numbers when that information is
 // available. `risk` ($0.04, the default) adds the `phone_intelligence` block:
-// the 0-100 risk score, reachability and network intelligence. `social` ($0.05)
-// adds the `phone_social` block instead. An invalid number, or a fixed line
-// where only mobile is allowed, is answered without a paid lookup and is not
-// billed.
+// the 0-100 risk score, reachability and network intelligence. For social
+// profiles, send `enable_social: true` with `risk`. An invalid number, or a
+// fixed line where only mobile is allowed, is answered without a paid lookup
+// and is not billed.
 //
 // PhoneRiskRequestTier is a string with known values below. The set is open:
 // other values may appear and never cause an error.
@@ -1870,9 +1873,8 @@ type PhoneRiskRequestTier string
 
 // Known values of PhoneRiskRequestTier.
 const (
-	PhoneRiskRequestTierBasic  PhoneRiskRequestTier = "basic"
-	PhoneRiskRequestTierRisk   PhoneRiskRequestTier = "risk"
-	PhoneRiskRequestTierSocial PhoneRiskRequestTier = "social"
+	PhoneRiskRequestTierBasic PhoneRiskRequestTier = "basic"
+	PhoneRiskRequestTierRisk  PhoneRiskRequestTier = "risk"
 )
 
 // PhoneRiskResponse is a response object.
