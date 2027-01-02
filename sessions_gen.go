@@ -5534,6 +5534,15 @@ type SessionDecisionIDVerifications struct {
 	// Personal identification number. On a Vietnamese identity card (2021 and 2024
 	// designs) after an NFC chip read, the twelve-digit number DG1's optional data
 	// starts with, for example `046200007664` for `046200007664<<1`.
+	//
+	// For Dutch driving licences, this is the BSN printed on the back before the
+	// slash, or its validated correction. Didit removes spaces and dots, preserves
+	// leading zeros and requires nine ASCII digits that pass the 11-proef checksum.
+	// All zeros are invalid. Returns `null` if the BSN is missing or invalid.
+	// Captured licences require a registered front/back pair with matching licence
+	// numbers, including shared and reused verifications. Otherwise the field is
+	// `null`. Historical imports with an empty OCR record use the validated stored
+	// BSN. Neither the MRZ card key nor the document number is a fallback.
 	PersonalNumber string `json:"personal_number"`
 
 	// URL of the portrait image
@@ -5714,7 +5723,11 @@ type SessionDecisionIDVerifications struct {
 	// Snapshot of the data extracted from the document that the person was shown to
 	// review, kept next to the confirmed values so you can compare what was read
 	// with what the person confirmed. `null` when the person was not asked to
-	// review.
+	// review. For Dutch driving licences, `extracted_data.personal_number` retains
+	// the original validated BSN from the printed back, or `null` if the read is
+	// missing, invalid or lacks a registered pair of sides with matching licence
+	// numbers. Later corrections to `personal_number` leave this snapshot
+	// unchanged.
 	ExtractedData map[string]any `json:"extracted_data"`
 
 	// Data read from the document's barcodes. Empty when the document has none or
@@ -6176,27 +6189,31 @@ func (r *SessionDecisionIDVerificationsExtraFields) UnmarshalJSON(data []byte) e
 // SessionDecisionIDVerificationsMRZ: Parsed Machine-Readable Zone (MRZ) fields
 // extracted from the document. `null` if no MRZ was detected.
 type SessionDecisionIDVerificationsMRZ struct {
-	Surname            string   `json:"surname"`
-	Name               string   `json:"name"`
-	Country            string   `json:"country"`
-	Nationality        string   `json:"nationality"`
-	BirthDate          string   `json:"birth_date"`
-	ExpiryDate         string   `json:"expiry_date"`
-	Sex                string   `json:"sex"`
-	DocumentType       string   `json:"document_type"`
-	DocumentNumber     string   `json:"document_number"`
-	OptionalData       string   `json:"optional_data"`
-	OptionalData2      string   `json:"optional_data_2"`
-	BirthDateHash      string   `json:"birth_date_hash"`
-	ExpiryDateHash     string   `json:"expiry_date_hash"`
-	DocumentNumberHash string   `json:"document_number_hash"`
-	FinalHash          string   `json:"final_hash"`
-	PersonalNumber     string   `json:"personal_number"`
-	Warnings           []string `json:"warnings"`
-	Errors             []string `json:"errors"`
-	MRZType            string   `json:"mrz_type"`
-	MRZString          string   `json:"mrz_string"`
-	MRZKey             string   `json:"mrz_key"`
+	Surname            string `json:"surname"`
+	Name               string `json:"name"`
+	Country            string `json:"country"`
+	Nationality        string `json:"nationality"`
+	BirthDate          string `json:"birth_date"`
+	ExpiryDate         string `json:"expiry_date"`
+	Sex                string `json:"sex"`
+	DocumentType       string `json:"document_type"`
+	DocumentNumber     string `json:"document_number"`
+	OptionalData       string `json:"optional_data"`
+	OptionalData2      string `json:"optional_data_2"`
+	BirthDateHash      string `json:"birth_date_hash"`
+	ExpiryDateHash     string `json:"expiry_date_hash"`
+	DocumentNumberHash string `json:"document_number_hash"`
+	FinalHash          string `json:"final_hash"`
+
+	// Personal number from the machine-readable zone. For Dutch driving licences
+	// this is an empty string (`""`). The machine-readable line contains a card key
+	// and supplies no personal number.
+	PersonalNumber string   `json:"personal_number"`
+	Warnings       []string `json:"warnings"`
+	Errors         []string `json:"errors"`
+	MRZType        string   `json:"mrz_type"`
+	MRZString      string   `json:"mrz_string"`
+	MRZKey         string   `json:"mrz_key"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
 	// fields.
@@ -12718,9 +12735,12 @@ type SessionDecisionDatabaseValidations struct {
 	// validation modes are currently available for `ECU` and `PER`.
 	ValidationType SessionDecisionDatabaseValidationsValidationType `json:"validation_type"`
 
-	// The input data used for validation. Fields vary by country - see the Database
+	// Data reported for the check. Fields vary by country - see the Database
 	// Validation docs (`/core-technology/database-validation/overview`) for
-	// country-specific formats.
+	// country-specific formats. For Dutch driving licences,
+	// `screened_data.national_id` may include the validated BSN in the response.
+	// Didit sends neither the licence BSN nor the card key to the Netherlands
+	// residential check (`nld_residential`).
 	ScreenedData SessionDecisionDatabaseValidationsScreenedData `json:"screened_data"`
 
 	// One entry per registry service that returned a validation payload. Each entry
@@ -12776,10 +12796,12 @@ const (
 	SessionDecisionDatabaseValidationsValidationTypeNotEnabled SessionDecisionDatabaseValidationsValidationType = "not_enabled"
 )
 
-// SessionDecisionDatabaseValidationsScreenedData: The input data used for
-// validation. Fields vary by country - see the Database Validation docs
+// SessionDecisionDatabaseValidationsScreenedData: Data reported for the check.
+// Fields vary by country - see the Database Validation docs
 // (`/core-technology/database-validation/overview`) for country-specific
-// formats.
+// formats. For Dutch driving licences, `screened_data.national_id` may include
+// the validated BSN in the response. Didit sends neither the licence BSN nor
+// the card key to the Netherlands residential check (`nld_residential`).
 type SessionDecisionDatabaseValidationsScreenedData struct {
 	LastName  string `json:"last_name"`
 	FirstName string `json:"first_name"`
@@ -12788,8 +12810,19 @@ type SessionDecisionDatabaseValidationsScreenedData struct {
 	TaxNumber string `json:"tax_number"`
 
 	// Chile: RUT, DOM: Cédula (11 digits), ECU: Cédula (10 digits), ESP: DNI/NIE,
-	// MEX: CURP (18 chars), PER: DNI (8 digits), URY: CI
+	// MEX: CURP (18 chars), PER: DNI (8 digits), URY: CI. For Dutch driving
+	// licences, this field is subject to the same BSN checks as
+	// `screened_data.national_id` if present.
 	PersonalNumber string `json:"personal_number"`
+
+	// National identification number. For Dutch driving licences, this is the
+	// validated nine-digit BSN with leading zeros preserved. The same rules as
+	// `id_verifications[].personal_number` apply, including a registered front/back
+	// pair with matching licence numbers for captured licences. Didit omits the key
+	// if the BSN is unavailable or the value no longer matches the verified BSN for
+	// the licence used at the time of the check. Neither the card key nor the
+	// document number is a fallback.
+	NationalID string `json:"national_id"`
 
 	// ARG: DNI, BOL: CI, COL: Cédula, GTM: DPI, HND: DNI, PAN: Cédula, PRY: CI,
 	// SLV: DUI, VEN: Cédula
@@ -17722,7 +17755,10 @@ type SessionsUpdateDataParams struct {
 	DocumentNumber Opt[string] `json:"document_number"`
 
 	// Personal / national identification number where the document carries one
-	// (e.g. Spanish DNI on a passport).
+	// (e.g. Spanish DNI on a passport). For Dutch driving licences, a nonempty
+	// correction must be a BSN with nine ASCII digits that pass the 11-proef
+	// checksum. All zeros are invalid. Captured licences also require a registered
+	// front/back pair with matching licence numbers.
 	PersonalNumber Opt[string] `json:"personal_number"`
 
 	// Date of birth in `YYYY-MM-DD`. Any other format returns `400`.
@@ -17901,7 +17937,10 @@ type SessionsUpdateDataResponse struct {
 	DocumentNumber string `json:"document_number"`
 
 	// Personal / national identification number where the document carries one
-	// (e.g. Spanish DNI on a passport).
+	// (e.g. Spanish DNI on a passport). For Dutch driving licences, the current
+	// validated nine-digit BSN with leading zeros preserved, or `null`. A
+	// correction leaves the original `extracted_data.personal_number` in the
+	// session decision unchanged.
 	PersonalNumber string `json:"personal_number"`
 
 	// Date of birth in `YYYY-MM-DD`. Any other format returns `400`.
