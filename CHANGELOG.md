@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.101.0](https://github.com/didit-protocol/sdk-go/compare/v1.100.0...v1.101.0) (2027-01-02)
+
+
+### Features
+
+* **spec:** sync API spec 2027-01-02 ([32b8c2b](https://github.com/didit-protocol/sdk-go/commit/32b8c2b56c31984e78eba366ccec16a68c1d30ae))
+
+
+### API changes that can break typed code
+
+* **spec:** `GET /v3/session/{sessionId}/decision/` response `id_verifications[].personal_number`: can now be null ([32b8c2b](https://github.com/didit-protocol/sdk-go/commit/32b8c2b56c31984e78eba366ccec16a68c1d30ae))
+* **spec:** `POST /v3/session/import-shared/` response `id_verifications[].personal_number`: can now be null ([32b8c2b](https://github.com/didit-protocol/sdk-go/commit/32b8c2b56c31984e78eba366ccec16a68c1d30ae))
+
 ## [1.100.0](https://github.com/didit-protocol/sdk-go/compare/v1.99.0...v1.100.0) (2026-12-31)
 
 
