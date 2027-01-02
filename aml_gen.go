@@ -52,7 +52,7 @@ func (r *AMLService) RetrieveDatasetFreshness(ctx context.Context, opts ...optio
 // confidence) and a `risk_score` (0-100, entity risk). Hits whose `match_score`
 // is below `aml_match_score_threshold` (default **93**) are tagged
 // `review_status: "False Positive"` and ignored for risk purposes; the highest
-// `risk_score` among the remaining hits becomes `aml.score`. The final
+// `risk_score` among the remaining hits becomes `aml.score`. The returned
 // `aml.status` follows your thresholds: `score` > `aml_score_review_threshold`
 // (default **100**) → `Declined`; `score` > `aml_score_approve_threshold`
 // (default **80**) → `In Review`; otherwise `Approved`. Whenever `score` is
@@ -65,18 +65,21 @@ func (r *AMLService) RetrieveDatasetFreshness(ctx context.Context, opts ...optio
 // acts as a golden key that overrides `match_score` to 100.
 //
 // **Latency.** Plain screenings typically complete in a few seconds. With
-// `include_adverse_media=true` the API waits for adverse-media enrichment (an
-// initial ~5 s pause plus up to ~25 s of polling) - configure a client timeout
-// of **at least 60 seconds**.
+// `include_adverse_media=true`, the API waits up to about 30 seconds for news.
+// Set a client timeout of **at least 60 seconds**. Check
+// `aml.adverse_media_status` even if `aml.status` is `Approved`.
 //
 // **Persistence.** `save_api_request` defaults to **true**: the screening is
 // stored as a session (`request_id` works with `GET
-// /v3/session/{sessionId}/decision/`), it appears in the console, a
-// `status.updated` webhook fires, and hit review statuses can be updated later.
-// With `save_api_request=false` nothing is stored and `request_id` is a
-// transient correlation id. `include_ongoing_monitoring=true` keeps the profile
-// under provider-driven monitoring, so the provider's updates reach the report,
-// and requires `save_api_request=true` (enforced with a `400`).
+// /v3/session/{sessionId}/decision/`), it appears in the console, and hit
+// review statuses can be updated later. Saving a person or company screening
+// sends a `status.updated` webhook. It can arrive several minutes after the
+// response, so use the response or read the decision by `request_id` instead of
+// waiting for it. With `save_api_request=false` nothing is stored and
+// `request_id` is a transient correlation id. `include_ongoing_monitoring=true`
+// keeps the profile under provider-driven monitoring, so the provider's updates
+// reach the report, and requires `save_api_request=true` (enforced with a
+// `400`).
 //
 // **Idempotency.** Send an `Idempotency-Key` header when retrying after a
 // timeout or transient error. The key is scoped to your application and the
@@ -286,6 +289,18 @@ type AMLScreenResponseAML struct {
 	// no score is available).
 	Status AMLScreenResponseAMLStatus `json:"status"`
 
+	// `not_requested` means news was disabled (default). `completed` means the
+	// search finished, even with no news hits. `pending` means unfinished and never
+	// indicates clearance. `not_performed` means news was unavailable and the
+	// search did not run. If a saved search finishes later, Didit sends
+	// `data.updated`. A search can also stay `pending`, and then no `data.updated`
+	// follows for it: do not wait without a limit, keep the check uncleared, then
+	// review it yourself or send a new request, which runs and bills a new
+	// screening. `status.updated` does not mean the news search finished. Use
+	// `request_id` in `GET /v3/session/{request_id}/decision/` to retrieve the
+	// updated person or business decision.
+	AdverseMediaStatus AMLScreenResponseAMLAdverseMediaStatus `json:"adverse_media_status"`
+
 	// Number of entries in `hits`.
 	TotalHits int64 `json:"total_hits"`
 
@@ -330,6 +345,30 @@ const (
 	AMLScreenResponseAMLStatusApproved AMLScreenResponseAMLStatus = "Approved"
 	AMLScreenResponseAMLStatusInReview AMLScreenResponseAMLStatus = "In Review"
 	AMLScreenResponseAMLStatusDeclined AMLScreenResponseAMLStatus = "Declined"
+)
+
+// AMLScreenResponseAMLAdverseMediaStatus: `not_requested` means news was
+// disabled (default). `completed` means the search finished, even with no news
+// hits. `pending` means unfinished and never indicates clearance.
+// `not_performed` means news was unavailable and the search did not run. If a
+// saved search finishes later, Didit sends `data.updated`. A search can also
+// stay `pending`, and then no `data.updated` follows for it: do not wait
+// without a limit, keep the check uncleared, then review it yourself or send a
+// new request, which runs and bills a new screening. `status.updated` does not
+// mean the news search finished. Use `request_id` in `GET
+// /v3/session/{request_id}/decision/` to retrieve the updated person or
+// business decision.
+//
+// AMLScreenResponseAMLAdverseMediaStatus is a string with known values below.
+// The set is open: other values may appear and never cause an error.
+type AMLScreenResponseAMLAdverseMediaStatus string
+
+// Known values of AMLScreenResponseAMLAdverseMediaStatus.
+const (
+	AMLScreenResponseAMLAdverseMediaStatusNotRequested AMLScreenResponseAMLAdverseMediaStatus = "not_requested"
+	AMLScreenResponseAMLAdverseMediaStatusCompleted    AMLScreenResponseAMLAdverseMediaStatus = "completed"
+	AMLScreenResponseAMLAdverseMediaStatusPending      AMLScreenResponseAMLAdverseMediaStatus = "pending"
+	AMLScreenResponseAMLAdverseMediaStatusNotPerformed AMLScreenResponseAMLAdverseMediaStatus = "not_performed"
 )
 
 // AMLScreenResponseAMLEntityType: Echo of the screened entity type.

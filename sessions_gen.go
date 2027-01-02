@@ -969,13 +969,19 @@ func (r *SessionsService) RegenerateKYBParty(ctx context.Context, sessionID stri
 //
 // **When to call.** The recommended pattern is event-driven: wait for the
 // `status.updated` webhook that fires when the session reaches a decision
-// (`Approved`, `Declined`, `In Review`), then call this endpoint once to fetch
-// the full report. Polling also works - the endpoint can be called at any point
-// in the session lifecycle and returns the data produced so far - but
-// webhook-then-fetch is cheaper and faster. Media URLs in the response
-// (document images, videos, PDFs) are short-lived presigned links: fetch them
-// promptly or re-request the decision to get fresh ones, and do not persist
-// them as long-term references.
+// (`Approved`, `Declined`, `In Review`), then call this endpoint to fetch the
+// full report. For a saved standalone AML check, use the POST response’s
+// `request_id` as `sessionId`. If `aml_screenings[].adverse_media_status` is
+// `pending`, fetch the decision again on `data.updated` even if the session
+// status stays the same. The search can also stay `pending`, and then no
+// `data.updated` follows for it, so do not wait without a limit: keep the check
+// uncleared, then review it yourself or send a new request. `status.updated`
+// does not mean the news search finished. Polling also works - the endpoint can
+// be called at any point in the session lifecycle and returns the data produced
+// so far - but webhook-then-fetch is cheaper and faster. Media URLs in the
+// response (document images, videos, PDFs) are short-lived presigned links:
+// fetch them promptly or re-request the decision to get fresh ones, and do not
+// persist them as long-term references.
 //
 // **Statuses.** The top-level `status` is the session lifecycle status (`Not
 // Started`, `In Progress`, `Awaiting User`, `In Review`, `Approved`,

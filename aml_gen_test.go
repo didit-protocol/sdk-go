@@ -22,7 +22,7 @@ func TestAMLRetrieveDatasetFreshness(t *testing.T) {
 }
 
 func TestAMLScreen(t *testing.T) {
-	client, mock := newMockClient(t, 200, "application/json", `{"request_id":"d27c5509-7a66-45a9-b05e-d69d9f4c336a","aml":{"status":"Approved","total_hits":0,"entity_type":"person","hits":[],"score":0,"screened_data":{"full_name":"Maximilian Mustermann-Doe","date_of_birth":"1992-03-14","nationality":"DE","document_number":null},"warnings":[]},"vendor_data":"user-1234","metadata":{"internal_ref":"abc-123"},"created_at":"2026-06-11T10:21:07.013938+00:00"}`)
+	client, mock := newMockClient(t, 200, "application/json", `{"request_id":"d27c5509-7a66-45a9-b05e-d69d9f4c336a","aml":{"status":"Approved","adverse_media_status":"not_requested","total_hits":0,"entity_type":"person","hits":[],"score":0,"screened_data":{"full_name":"Maximilian Mustermann-Doe","date_of_birth":"1992-03-14","nationality":"DE","document_number":null},"warnings":[]},"vendor_data":"user-1234","metadata":{"internal_ref":"abc-123"},"created_at":"2026-06-11T10:21:07.013938+00:00"}`)
 	var params didit.AMLScreenParams
 	mustUnmarshal(t, `{"full_name":"Antonio Ejemplo Modelo","entity_type":"person","date_of_birth":"1972-02-29","nationality":"ES","include_adverse_media":false,"vendor_data":"user-1234"}`, &params)
 	params.IdempotencyKey = didit.String("value")
