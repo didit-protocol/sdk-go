@@ -1647,28 +1647,64 @@ func (r *SessionsImportsService) CheckProvider(ctx context.Context, params Sessi
 // Create an asynchronous import job for historical User Verification sessions,
 // Business Verification sessions, transaction monitoring records, or workflow
 // custom status rules. Set `source=provider` to migrate from another provider:
-// `GET /v3/session/imports/providers/` lists the providers and how each is
-// read: with your read-only key, from the record IDs you upload in `file`, or
-// from an export file in Didit's format. Record IDs are namespaced by provider
-// (`<provider>:<id>`) so a re-run skips everything already in Didit, and a
+// `GET /v3/session/imports/providers/` lists the providers and how each is read
+// (`mode`): `api_list` with your read-only `credentials` and no file; `api_ids`
+// with `credentials` and the record IDs uploaded in `file`, in a multipart
+// request; `export_file` from an export in Didit's format, without credentials.
+// Record IDs are namespaced by provider (`<provider>:<id>`) so importing again
+// normally skips what is already in Didit, without adding missing images, and a
 // record imported through a file with the provider's bare ID is recognised too,
-// in both directions, so moving between a file import and a provider migration
-// never imports a record twice. An application can run up to 4 import jobs at
-// once; a job interrupted by a deploy or a worker restart continues from its
-// last imported row by itself. Any organization can import without asking Didit
-// first, within a monthly limit that follows what it pays (see `GET
-// /v3/session/imports/limits/`): 2,000 records a month from a provider and 500
-// from a file or the API until the first paid top-up, then 250,000 and 25,000,
-// and no monthly limit on a contract. A job above the limit writes what fits
-// and then waits (`WAITING`), and continues by itself when the limit goes up;
-// ask for a higher limit with `POST
+// in both directions. Didit checks for repeats by `external_id`. With
+// `source=provider`, an export file included, a new verification can be linked
+// to an existing User with the same document number, issuing country and date
+// of birth, even when its `vendor_data` is different, and a dry run can miss a
+// match between two records of the same import. Didit checks for a document
+// match even when the record's own User reference is blank, and a match
+// replaces that reference with the matched User's. Didit removes whitespace,
+// tabs and line breaks included, at the start and end of the reference before
+// it looks up the User, even after a match, and this can select a different
+// User. If the trimmed reference is empty, because nothing matched a blank one
+// or because the matched User has none, Didit uses the verification's
+// `external_id`, provider prefix included, so that ID can select or create a
+// User. When a record is read with a provider's key, its reference starts as
+// the one you gave it at that provider, or as the bare ID of that record,
+// without the prefix, if that field is empty. Onfido always starts with the
+// applicant ID. MetaMap/Incode tries `metadata.vendor_data`, then
+// `metadata.userId`, then `identity._id`, then the bare verification ID. Didit
+// chooses before it removes whitespace, so a field that holds only whitespace
+// stops that search. A document match can still replace the starting reference.
+// With `source=file`, documents are not compared: set `vendor_data` to the
+// reference of the intended User. Whitespace at its start and end is removed
+// here too, so it can select a different User than one whose stored reference
+// starts or ends with whitespace. A CSV needs the `vendor_data` column. A blank
+// or whitespace-only value, or a field left out of NDJSON, becomes the
+// verification's `external_id`. Run verification imports of the same records
+// one after the other: two jobs that run at once can both create the same
+// verification. An application can run up to 4 import jobs at once; a job
+// interrupted by a deploy or a worker restart continues from its last imported
+// row by itself. Any organization can import into a live application without
+// asking Didit first, unless Didit turned imports off for it, within a monthly
+// limit that follows what it pays (see `GET /v3/session/imports/limits/`):
+// 2,000 records a month from a provider and 500 from a file or the API until
+// the first paid top-up, then 250,000 and 25,000, and no monthly limit on a
+// contract. A job above the limit writes what fits and then waits (`WAITING`).
+// It can continue by itself when capacity returns, if its source still works: a
+// provider's key can expire while the job waits, and the job can then be
+// cancelled or fail. Ask for a higher limit with `POST
 // /v3/session/imports/{importId}/request-limit/`. Every source accepts
-// `dry_run`. A job that is not a dry run first checks the whole file or
-// account; for an organization that has never paid, a finding can hold the job
-// (`HELD`) for review by Didit before anything is written. Imported
-// verifications stay in their application: they cannot be shared with another
-// application and never feed cross-organization fraud signals. `POST
-// /v3/session/imports/{importId}/undo/` deletes what an import created.
+// `dry_run`; a status rules import has none. Without a dry run, an import of
+// your own file or file URL first checks the whole file, but a provider
+// migration (`source=provider`), from an export file included, gets no checks:
+// send `dry_run=true` for it. For an organization that has never paid, a
+// finding of these checks can hold the job (`HELD`) for review by Didit before
+// anything is written. An API key with custom access can create a dry run but
+// cannot start it, and cannot retry, pause, resume or cancel an import: use a
+// key with full access or an organization member with the right permissions. A
+// key limited to some workflows or to approved sessions cannot use the import
+// endpoints. Imported verifications stay in their application: they cannot be
+// shared with another application and never feed cross-organization fraud
+// signals. `POST /v3/session/imports/{importId}/undo/` deletes the eligible
+// records an import created.
 //
 //	POST /v3/session/imports/
 func (r *SessionsImportsService) Create(ctx context.Context, params SessionsImportsCreateParams, opts ...option.RequestOption) (*SessionImportJob, error) {
@@ -1695,8 +1731,17 @@ func (r *SessionsImportsService) ListActiveJobs(ctx context.Context, opts ...opt
 // ListErrors: List verification import row errors.
 //
 // List row-level errors for a verification import job, ordered by `row_number`.
-// Use this endpoint to produce a corrected retry file containing only failed
-// rows.
+// For a record file, match the errors by `row_number` (the CSV record number,
+// where the header is 1, or the NDJSON line number) and check `external_id`
+// when there is one. For a migration read with a provider's key, match by the
+// provider's ID in `external_id`: `row_number` follows the order in which Didit
+// read the records, after a recognized header, blank IDs and duplicates are
+// removed from an uploaded list of IDs. Import the corrected rows in a new job.
+// For only the corrected rows from a provider whose `mode` is `api_list`,
+// create a `source=file` import with `<provider>:<record ID>` as `external_id`
+// and the intended User's reference as `vendor_data`: a file does not match
+// people by document. Choose again how to handle selfies. Keep your source:
+// `raw_row` can be empty, and can be cleared when the job ends.
 //
 // It returns one page; ListErrorsAutoPaging iterates over every item of every
 // page.
@@ -1766,11 +1811,13 @@ func (r *SessionsImportsService) Pause(ctx context.Context, importID string, opt
 // one request can be pending per job. `requested_records` is not sent: it is
 // computed from the job's dry run or check pass as what the import still has to
 // write beyond what it may write now (one month of the lane when no pass
-// counted the file). An approval lets that job finish and does not change the
-// organization's monthly limit. A declined request leaves the job waiting for
-// the next month or a top-up, and the answer is in `limit_request.staff_note`.
-// The job continues by itself when the limit goes up. A turned-off organization
-// or a sandbox application is refused.
+// counted the file). An approval adds an estimated number of records to that
+// job only and does not change the organization's monthly limit: the job can
+// wait again if that does not cover everything. A declined request adds nothing
+// and leaves the job's state unchanged, and the answer is in
+// `limit_request.staff_note`. A waiting job can continue by itself when
+// capacity returns and its source still works; a `READY` job still has to be
+// started. A turned-off organization or a sandbox application is refused.
 //
 //	POST /v3/session/imports/{importId}/request-limit/
 func (r *SessionsImportsService) RequestLimit(ctx context.Context, importID string, params ImportLimitRequestInput, opts ...option.RequestOption) (*SessionImportJob, error) {
@@ -1797,9 +1844,15 @@ func (r *SessionsImportsService) Resume(ctx context.Context, importID string, op
 
 // Retrieve: Retrieve a verification import job.
 //
-// Retrieve import progress counters and terminal status for one job. Poll until
-// `status` is `COMPLETED` or `FAILED`; `failed_count` > 0 means some rows were
-// rejected - list them via the errors endpoint.
+// Retrieve import progress counters and the status of one job. Poll while
+// `status` is `PENDING` or `PROCESSING`. `READY` is a finished dry run that
+// wrote nothing: review it, then start it. With a provider's key, starting
+// reads the provider again and can import records this dry run did not show or
+// skipped. Handle `HELD`, `PAUSED` and `WAITING` separately, and stop on
+// `COMPLETED`, `FAILED`, `DECLINED` or `CANCELLED`. After an undo, poll through
+// `UNDOING` to `UNDONE`. `failed_count` > 0 means some rows were rejected -
+// list them via the errors endpoint. Failures in a dry run are in
+// `dry_run_summary.failed`.
 //
 //	GET /v3/session/imports/{importId}/
 func (r *SessionsImportsService) Retrieve(ctx context.Context, importID string, opts ...option.RequestOption) (*SessionImportJob, error) {
@@ -1850,17 +1903,26 @@ func (r *SessionsImportsService) RetrieveTemplate(ctx context.Context, params Se
 
 // Retry: Retry a migration.
 //
-// Supply read-only provider credentials again when retrying an API migration.
-// Didit erases credentials when a job ends. Retrying a failed Sumsub migration
-// with the original app token keeps the same job ID and continues its preview
-// or import from the saved position (a legacy Sumsub dry run that hit Didit's
-// legacy importer pagination limit resets and restarts in windowed mode on the
-// same job ID). A mismatched or missing token identity returns HTTP 400
-// (`source_identity`), and a legacy Sumsub write that hit Didit's legacy
-// importer pagination limit returns HTTP 400 (`status`) requiring a fresh
-// import (records already in Didit are skipped). Other eligible retries create
-// a new job with the original migration settings and skip previously imported
-// records.
+// Retry a provider migration. Only a migration read with a provider's key uses
+// `credentials`: send the read-only credentials again, because Didit erases
+// them when a job ends. For an export file, upload the export again without
+// credentials. Retrying a failed Sumsub migration with the original app token
+// keeps the same job ID and continues its preview or import from the saved
+// position (a legacy Sumsub dry run that hit Didit's legacy importer pagination
+// limit resets and restarts in windowed mode on the same job ID). A mismatched
+// or missing token identity returns HTTP 400 (`source_identity`), and a legacy
+// Sumsub write that hit Didit's legacy importer pagination limit returns HTTP
+// 400 (`status`) requiring a fresh import (records already in Didit are
+// skipped). If the original token no longer works, create a new dry run with a
+// valid token. Every other retry creates a new job with the original provider,
+// workflow, options and status mapping, and **imports for real without another
+// preview**, also for a cancelled dry run and even if you send `dry_run=true`.
+// It normally skips records already in Didit. For another preview, create a new
+// dry run. Only a provider migration that is `COMPLETED`, `FAILED` or
+// `CANCELLED` can be retried. Send the record IDs or the export file again in
+// `file` if the original used one, also when it used a URL. No retry keeps the
+// original `lawful_basis_confirmed` or `skip_selfies`: send your choice again.
+// An API key with custom access cannot call this endpoint.
 //
 //	POST /v3/session/imports/{importId}/retry/
 func (r *SessionsImportsService) Retry(ctx context.Context, importID string, params SessionsImportsRetryParams, opts ...option.RequestOption) (*SessionImportJob, error) {
@@ -1874,8 +1936,25 @@ func (r *SessionsImportsService) Retry(ctx context.Context, importID string, par
 // Start: Start a dry run.
 //
 // Start an import whose dry run finished (`READY`): the same job imports for
-// real, with the status mapping and face templates choice as sent now. A file
-// or API job runs the checks again over the whole file first.
+// real. For a migration read with a provider's key, Start reads the provider
+// again. With `api_list`, new records can be imported. Changed records, even
+// ones skipped in the dry run, can be imported with the choices in effect at
+// Start. If only the rows you reviewed may be imported, do not start the
+// provider job: Start ignores an uploaded file. Create a new dry run with `POST
+// /v3/session/imports/`, `source=file` and a fixed record file, with the
+// intended User's reference as `vendor_data` on each row: a file does not match
+// people by document. Choose again how to handle selfies, then review and start
+// only the new file job. Send no body to keep all the saved choices. A
+// `status_mapping` you send replaces the saved one, so send all your changes;
+// an empty object goes back to the provider's defaults. `skip_selfies=true`
+// clears the saved confirmation and turns face templates off, even with
+// `lawful_basis_confirmed=true`. Without it, `lawful_basis_confirmed=true`
+// records a new confirmation and lifts a saved `skip_selfies`.
+// `face_templates=true` needs `lawful_basis_confirmed=true` in the same
+// request. The checks and counts of the dry run are normally reused; a Sumsub
+// dry run that was retried after a failure can be checked and counted again
+// before anything is written. An API key with custom access cannot call this
+// endpoint.
 //
 //	POST /v3/session/imports/{importId}/start/
 func (r *SessionsImportsService) Start(ctx context.Context, importID string, params SessionsImportsStartParams, opts ...option.RequestOption) (*SessionImportJob, error) {
@@ -1888,25 +1967,56 @@ func (r *SessionsImportsService) Start(ctx context.Context, importID string, par
 
 // Undo: Undo an import.
 //
-// Delete what an import created. Every verification (User Verification,
-// Business Verification) and transaction the job created is deleted with its
-// images and videos, its face templates, and the blocklist entries the job
-// added, exactly as `DELETE /v3/session/{sessionId}/delete/` deletes a session.
-// Records that were already in Didit, and the workflow status rules an import
-// changed, are not affected. The records you undo are given back to the month's
-// import limit. Deletion cannot be reversed.
+// Delete the eligible records an import created. [Read what undo can delete or
+// change](/sessions-api/import-verifications#undo-an-import) first. Deletion
+// cannot be reversed, and importing again does not bring back work added since
+// the import, such as review decisions, comments, case links and list entries.
 //
-// Allowed when `can_undo` is `true` and the job is `COMPLETED`, `FAILED`,
-// `CANCELLED` or `WAITING` (a waiting job is cancelled first). Imports made
-// before Undo import existed did not record what they created and cannot be
-// undone. The job moves to `UNDOING` and ends `UNDONE` with `undone_count`;
-// poll `GET /v3/session/imports/{importId}/`. Undo is available for User
-// Verification, Business Verification and transaction imports; status rules are
-// not undone. Needs the sessions write and delete privileges (`write:sessions`
-// and `delete:sessions` for a console user; an API key needs sessions write
-// access and `delete:sessions`). Undoing a Business Verification import also
-// needs `delete:businesses`, and a transactions import needs
-// `write:transactions` (an API key needs write access to that resource).
+// Deleted: the verifications (User Verification, Business Verification) the job
+// created, with their images and videos, their face templates and the
+// blocklisting the import added; the transactions it created; and the Users and
+// Businesses it created, unless a corresponding verification or a transaction
+// party still refers to them. Deleting a User or Business also deletes its
+// cases, notes, files and the list entries about it, including blocklist
+// entries your team added later. Unlike `DELETE
+// /v3/session/{sessionId}/delete/`, undo does not check whether a verification
+// belongs to a case with a finalized regulatory report: it can delete that
+// verification, so check your cases first. Check all `DRAFT` and `VALIDATED`
+// reports in this application first. Deleting a User or Business can replace
+// the entire narrative and reason, even in unrelated reports. Deleting a
+// transaction can do this to reports that list it or are on cases with its
+// alerts. Manual edits can be lost while the report still says `VALIDATED`.
+// Identifying details can also disappear from surviving reports, cases, notes,
+// alerts and lists. Undo does not target records that were already in Didit and
+// were skipped, but related records can lose links or evidence. Deleting a
+// transaction also removes its documents and can erase customer requests,
+// replies and attachments it shares with other transactions, and return those
+// transactions to review. A list entry can keep matching yet lose its link,
+// face label, image or metadata. Review linked work and lists before undoing.
+// Undo does not change back the workflow status rules an import changed.
+//
+// A record under a legal hold and a transaction in a finalized regulatory
+// report can stay. The job can still end `UNDONE`. If verifications or
+// transactions the import recorded stayed, `last_error` gives their number,
+// without Users and Businesses; otherwise it can still show an older error of
+// the import. A finalized regulatory report on a case about a User or Business
+// the import created can keep the job `UNDOING`, and so can repeated errors.
+// Verifications and transactions that are gone are given back to the import
+// limit of the month they were charged to.
+//
+// Allowed when `can_undo` is `true`: the job is `COMPLETED`, `FAILED`,
+// `CANCELLED` or `WAITING` (a waiting job stops first) and recorded at least
+// one verification or transaction it created. Status rules imports and imports
+// made before Undo import existed cannot be undone. The job moves to `UNDOING`
+// and normally ends `UNDONE` with `undone_count`; poll `GET
+// /v3/session/imports/{importId}/`.
+//
+// A console user needs `write:sessions` and `delete:sessions`; for a Business
+// Verification import also `delete:businesses` and `read:businesses` or
+// `list:businesses`; for a transactions import also `write:transactions` and
+// `read:transactions` or `list:transactions`. An API key with custom access
+// needs sessions write access, and businesses or transactions write access for
+// those imports, without a limit to some workflows or to approved sessions.
 //
 //	POST /v3/session/imports/{importId}/undo/
 func (r *SessionsImportsService) Undo(ctx context.Context, importID string, opts ...option.RequestOption) (*SessionImportJob, error) {
@@ -19428,12 +19538,14 @@ type SessionImportJob struct {
 	// Import job id. Use this value to poll progress and fetch row errors.
 	UUID string `json:"uuid"`
 
-	// `WAITING`: the month's limit is used up. The import continues by itself when
-	// the limit goes up (a top-up, the next month, or Didit approving a limit
-	// request). `HELD`: a check held the file for review by Didit; nothing is
-	// written. `DECLINED`: Didit declined the held file (`review_note` says why);
-	// nothing was written and the source and credentials are erased. `UNDOING` and
-	// `UNDONE`: an Undo import is running or has finished.
+	// `WAITING`: no import capacity is available now: the month's limit is used up
+	// or reserved by other jobs, or imports were turned off. The import can
+	// continue by itself when capacity returns (a top-up, the next month, or Didit
+	// approving a limit request) and its source still works. `HELD`: a check held
+	// the file for review by Didit; nothing is written. `DECLINED`: Didit declined
+	// the held file (`review_note` says why); nothing was written and the source
+	// and credentials are erased. `UNDOING` and `UNDONE`: an Undo import is running
+	// or has finished.
 	Status          SessionImportJobStatus       `json:"status"`
 	ImportType      SessionImportJobImportType   `json:"import_type"`
 	SourceFormat    SessionImportJobSourceFormat `json:"source_format"`
@@ -19453,9 +19565,10 @@ type SessionImportJob struct {
 	CompletedAt     time.Time                    `json:"completed_at"`
 
 	// The job's state as the console shows it; `errors` is a completed job with
-	// rejected rows. `waiting`: the month's import limit is used up. `held`: a
-	// check holds the import for review by Didit. `declined`: Didit declined the
-	// held import. `undoing` and `undone`: Undo import is running or finished.
+	// rejected rows. `waiting`: no import capacity is available now, for example
+	// because the month's import limit is used up. `held`: a check holds the import
+	// for review by Didit. `declined`: Didit declined the held import. `undoing`
+	// and `undone`: Undo import is running or finished.
 	State  SessionImportJobState  `json:"state"`
 	Source SessionImportJobSource `json:"source"`
 
@@ -19475,10 +19588,15 @@ type SessionImportJob struct {
 
 	// What a dry run found: `total`, `by_status`, `already_in_didit`,
 	// `same_person`, `not_finished`, `failed`, `unmapped_statuses` and `checks`
-	// (only the checks that fired, the same list as the job's `checks`). A row with
-	// an invalid or future `biometric_consent_at` is counted in
-	// `dry_run_summary.failed` and in none of the other counts, as the import
-	// itself rejects it.
+	// (only the checks that fired, the same list as the job's `checks`).
+	// `same_person` counts, of the provider migration's records in `by_status`,
+	// those whose document matches an existing User. A row that fails on an invalid
+	// or future `biometric_consent_at` is counted in `total` and `failed` and in
+	// none of the other counts; a row skipped first, because of its status or
+	// because it is already in Didit, is counted as skipped. `total` counts the
+	// records the dry run tallied, including rows that would fail, records already
+	// in Didit and records that are not finished. It is absent when there were
+	// none.
 	DryRunSummary map[string]any `json:"dry_run_summary"`
 
 	// Whether face templates are built from the imported selfies.
@@ -19499,8 +19617,9 @@ type SessionImportJob struct {
 	// Why a `WAITING` job waits. `null` otherwise.
 	WaitingReason SessionImportJobWaitingReason `json:"waiting_reason"`
 
-	// Only the checks that fired over the whole file or account, each saying
-	// whether it holds the import. Empty when nothing fired.
+	// Only the checks that fired over the records that were read, each saying
+	// whether it holds the import. Empty when nothing fired or no checks ran, as
+	// for a provider migration without a dry run.
 	Checks []ImportCheck `json:"checks"`
 
 	// The note from Didit on a `DECLINED` job.
@@ -19512,12 +19631,16 @@ type SessionImportJob struct {
 	// Records Didit approved for this job beyond the monthly limit.
 	GrantedRecords int64 `json:"granted_records"`
 
-	// `true` when the job recorded what it created, so `POST
-	// /v3/session/imports/{importId}/undo/` can delete it. Imports made before Undo
-	// import existed did not record it.
+	// `true` when `POST /v3/session/imports/{importId}/undo/` accepts the job: it
+	// is `COMPLETED`, `FAILED`, `CANCELLED` or `WAITING`, and it recorded at least
+	// one verification or transaction it created. It describes the job, not the
+	// caller's permissions. Always `false` for status rules imports and for imports
+	// made before Undo import existed.
 	CanUndo bool `json:"can_undo"`
 
-	// Records deleted by Undo import.
+	// Verifications and transactions the import recorded that were gone when Undo
+	// import processed them, including any you deleted yourself before it. It does
+	// not count Users, Businesses or records deleted along with others.
 	UndoneCount int64     `json:"undone_count"`
 	UndoneAt    time.Time `json:"undone_at"`
 
@@ -19546,13 +19669,14 @@ func (r *SessionImportJob) UnmarshalJSON(data []byte) error {
 	return unmarshalResponse(data, r, &r.JSON)
 }
 
-// SessionImportJobStatus: `WAITING`: the month's limit is used up. The import
-// continues by itself when the limit goes up (a top-up, the next month, or
-// Didit approving a limit request). `HELD`: a check held the file for review by
-// Didit; nothing is written. `DECLINED`: Didit declined the held file
-// (`review_note` says why); nothing was written and the source and credentials
-// are erased. `UNDOING` and `UNDONE`: an Undo import is running or has
-// finished.
+// SessionImportJobStatus: `WAITING`: no import capacity is available now: the
+// month's limit is used up or reserved by other jobs, or imports were turned
+// off. The import can continue by itself when capacity returns (a top-up, the
+// next month, or Didit approving a limit request) and its source still works.
+// `HELD`: a check held the file for review by Didit; nothing is written.
+// `DECLINED`: Didit declined the held file (`review_note` says why); nothing
+// was written and the source and credentials are erased. `UNDOING` and
+// `UNDONE`: an Undo import is running or has finished.
 //
 // SessionImportJobStatus is a string with known values below. The set is open:
 // other values may appear and never cause an error.
@@ -19597,10 +19721,10 @@ const (
 )
 
 // SessionImportJobState: The job's state as the console shows it; `errors` is a
-// completed job with rejected rows. `waiting`: the month's import limit is used
-// up. `held`: a check holds the import for review by Didit. `declined`: Didit
-// declined the held import. `undoing` and `undone`: Undo import is running or
-// finished.
+// completed job with rejected rows. `waiting`: no import capacity is available
+// now, for example because the month's import limit is used up. `held`: a check
+// holds the import for review by Didit. `declined`: Didit declined the held
+// import. `undoing` and `undone`: Undo import is running or finished.
 //
 // SessionImportJobState is a string with known values below. The set is open:
 // other values may appear and never cause an error.
@@ -19845,11 +19969,14 @@ type SessionsImportsCreateParams struct {
 
 	// HTTPS URL of the file, resolving to a public address (private/loopback
 	// networks are rejected). Redirects are not followed: a URL that answers with
-	// any 3xx status fails the import. Required for a file import and for a
-	// provider migration whose provider is read from uploaded record IDs or an
-	// export file (`GET /v3/session/imports/providers/` gives each provider's
-	// mode). Not needed when `source` is `provider` and Didit reads the account
-	// with `credentials`.
+	// any 3xx status fails the import. Maximum size 25 MiB, as for an upload. Didit
+	// can download it again at each step: keep the URL valid, and the contents and
+	// row order unchanged, until the job ends. In this JSON request, required for a
+	// file import and for a provider migration read from an export file
+	// (`export_file`). Refused for a provider read with its key alone (`api_list`).
+	// A provider read from record IDs (`api_ids`) needs the IDs uploaded in `file`,
+	// so send that request as `multipart/form-data`. `GET
+	// /v3/session/imports/providers/` gives each provider's mode.
 	SourceFileURL Opt[string] `json:"source_file_url"`
 
 	// `provider` makes this a migration from another identity verification
@@ -19871,9 +19998,14 @@ type SessionsImportsCreateParams struct {
 	// imported.
 	StatusMapping Opt[map[string]SessionsImportsCreateParamsStatusMapping] `json:"status_mapping"`
 
-	// Count what the migration would import (by status, already in Didit, same
-	// person, not finished) and write nothing. The job ends `READY`; start it with
-	// `POST /v3/session/imports/{importId}/start/`.
+	// Check what the import would do and write nothing: count what it would import
+	// (by status, already in Didit, same person, not finished) and compute the
+	// `checks`. Send `true` for every provider migration: without a dry run it gets
+	// no checks. Not available for `status_rules`. The job normally ends `READY`,
+	// or `HELD` when a check holds it; start a `READY` job with `POST
+	// /v3/session/imports/{importId}/start/`. With a provider's key, starting reads
+	// the provider again and can import records this dry run did not show or
+	// skipped.
 	DryRun Opt[bool] `json:"dry_run"`
 
 	// Build face templates from the imported selfies and search them against the
@@ -19882,25 +20014,32 @@ type SessionsImportsCreateParams struct {
 	FaceTemplates Opt[bool] `json:"face_templates"`
 
 	// Attest that you have a lawful basis to share the selfies and liveness videos
-	// of this import with Didit as processor. Without it, the import keeps every
+	// of this import with Didit as processor. Send `true` only if that covers
+	// everyone in the import. Without it, the import keeps every otherwise valid
 	// KYC record and leaves the face media out, unless a record carries its own
 	// `biometric_consent_at`. A record of a person in a US state whose law covers
 	// biometrics (Illinois, Texas, Colorado) needs its own `biometric_consent_at`
-	// whatever you attest. Required for `face_templates`.
+	// whatever you attest. Records read with a provider's key carry neither a state
+	// nor a consent, so confirm only if your lawful basis covers everyone in the
+	// job. Required for `face_templates`.
 	LawfulBasisConfirmed Opt[bool] `json:"lawful_basis_confirmed"`
 
 	// Import the KYC records only: no selfie or liveness video is ingested, not
 	// even for a record that carries its own `biometric_consent_at`, and no face
-	// template is built. Cannot be combined with `face_templates`.
+	// template is built. `true` cannot be combined with `face_templates=true`.
 	SkipSelfies Opt[bool] `json:"skip_selfies"`
 
 	// Version of the attestation wording you confirmed. Defaults to the current
 	// version. Recorded on the job with who confirmed it and from where.
 	BiometricAttestationVersion Opt[string] `json:"biometric_attestation_version"`
 
-	// Canonical CSV or NDJSON file. Use NDJSON for large imports. Maximum upload
-	// size 25 MB (use `source_file_url` for bigger files). Mutually exclusive with
-	// `source_file_url`.
+	// Canonical CSV or NDJSON file. Use NDJSON for large imports. Maximum size 25
+	// MiB, the same as for `source_file_url`: split a larger file. The format
+	// follows the file extension. For your own file or a provider's export
+	// (`export_file`), send either this or `source_file_url`, not both. For a
+	// provider read from record IDs (`api_ids`), upload the IDs here with
+	// `credentials`: Didit reads the first column, and a URL cannot replace the
+	// upload. For a provider read with its key alone (`api_list`), send neither.
 	File Opt[File] `json:"-" form:"file"`
 }
 
@@ -20025,9 +20164,10 @@ type ImportJobSummary struct {
 	Filename     string                 `json:"filename"`
 
 	// The job's state as the console shows it; `errors` is a completed job with
-	// rejected rows. `waiting`: the month's import limit is used up. `held`: a
-	// check holds the import for review by Didit. `declined`: Didit declined the
-	// held import. `undoing` and `undone`: Undo import is running or finished.
+	// rejected rows. `waiting`: no import capacity is available now, for example
+	// because the month's import limit is used up. `held`: a check holds the import
+	// for review by Didit. `declined`: Didit declined the held import. `undoing`
+	// and `undone`: Undo import is running or finished.
 	State ImportJobSummaryState `json:"state"`
 
 	// The job's status; the same values as a verification import job's `status`,
@@ -20052,8 +20192,8 @@ type ImportJobSummary struct {
 	// Why a `WAITING` job waits. `null` otherwise.
 	WaitingReason ImportJobSummaryWaitingReason `json:"waiting_reason"`
 
-	// What the checks found in the whole file or account. Empty when nothing was
-	// flagged.
+	// What the checks found in the records that were read. Empty when nothing was
+	// flagged or no checks ran, as for a provider migration without a dry run.
 	Checks []ImportCheck `json:"checks"`
 
 	// The note from Didit on a `DECLINED` job.
@@ -20065,12 +20205,16 @@ type ImportJobSummary struct {
 	// Records Didit approved for this job beyond the monthly limit.
 	GrantedRecords int64 `json:"granted_records"`
 
-	// `true` when the job recorded what it created, so `POST
-	// /v3/session/imports/{importId}/undo/` can delete it. Imports made before Undo
-	// import existed did not record it.
+	// `true` when `POST /v3/session/imports/{importId}/undo/` accepts the job: it
+	// is `COMPLETED`, `FAILED`, `CANCELLED` or `WAITING`, and it recorded at least
+	// one verification or transaction it created. It describes the job, not the
+	// caller's permissions. Always `false` for status rules imports and for imports
+	// made before Undo import existed.
 	CanUndo bool `json:"can_undo"`
 
-	// Records deleted by Undo import.
+	// Verifications and transactions the import recorded that were gone when Undo
+	// import processed them, including any you deleted yourself before it. It does
+	// not count Users, Businesses or records deleted along with others.
 	UndoneCount int64     `json:"undone_count"`
 	UndoneAt    time.Time `json:"undone_at"`
 
@@ -20112,10 +20256,10 @@ const (
 )
 
 // ImportJobSummaryState: The job's state as the console shows it; `errors` is a
-// completed job with rejected rows. `waiting`: the month's import limit is used
-// up. `held`: a check holds the import for review by Didit. `declined`: Didit
-// declined the held import. `undoing` and `undone`: Undo import is running or
-// finished.
+// completed job with rejected rows. `waiting`: no import capacity is available
+// now, for example because the month's import limit is used up. `held`: a check
+// holds the import for review by Didit. `declined`: Didit declined the held
+// import. `undoing` and `undone`: Undo import is running or finished.
 //
 // ImportJobSummaryState is a string with known values below. The set is open:
 // other values may appear and never cause an error.
@@ -20602,14 +20746,19 @@ type SessionsImportsRetryParams struct {
 	File Opt[File] `json:"-" form:"file"`
 
 	// Attest lawful basis for ingesting selfies and liveness videos on the retry.
-	// File and API retries create a new job and require re-attesting; in-place
-	// Sumsub provider resumes preserve the original job's recorded attestation
-	// unless you override it.
+	// Send it on every retry, only if your lawful basis covers everyone in the
+	// import: the attestation of the original job is never kept, not even when a
+	// failed Sumsub migration continues under the same job ID. Without it, face
+	// templates are turned off and records read with a provider's key are imported
+	// without selfies, but rows of an export file that carry their own valid
+	// `biometric_consent_at` can still save them: send `skip_selfies=true` to save
+	// none.
 	LawfulBasisConfirmed Opt[bool] `json:"lawful_basis_confirmed"`
 
 	// Import the KYC records only: no selfie or liveness video is ingested, not
 	// even for a record that carries its own `biometric_consent_at`, and no face
-	// template is built. Cannot be combined with `face_templates`.
+	// template is built. Send it again on every retry: a skip chosen on the
+	// original job is never kept. It wins over `lawful_basis_confirmed`.
 	SkipSelfies Opt[bool] `json:"skip_selfies"`
 
 	// Version of the attestation wording you confirmed. Defaults to the current
@@ -20632,20 +20781,28 @@ type SessionsImportsStartParams struct {
 
 	// Build face templates from the imported selfies and search them against the
 	// application's faces and blocklist. Matches are flagged for review only.
-	// Requires `lawful_basis_confirmed`.
+	// `true` requires `lawful_basis_confirmed=true` in the same request, even if it
+	// was confirmed before, and cannot be combined with `skip_selfies=true`.
+	// `false` alone turns face templates off and keeps the confirmation;
+	// `skip_selfies=true` or `lawful_basis_confirmed=false` sent with it still
+	// clears it.
 	FaceTemplates Opt[bool] `json:"face_templates"`
 
-	// Sent on its own, it replaces the attestation saved on the job: `true` records
-	// a new attestation, `false` withdraws it (and turns `face_templates` off).
-	// Left out, the saved attestation is kept, so a request that only changes
-	// `face_templates` never wipes it.
+	// Replaces the attestation saved on the job. `true` records a new attestation
+	// and lifts a saved `skip_selfies`, unless `skip_selfies=true` is sent with it:
+	// then no attestation is recorded and the saved one is cleared. `false`
+	// withdraws it, turns `face_templates` off and keeps a saved `skip_selfies`
+	// unless you also send `skip_selfies=false`. Left out, the saved attestation is
+	// kept, unless you send `skip_selfies=true`.
 	LawfulBasisConfirmed Opt[bool] `json:"lawful_basis_confirmed"`
 
 	// Import the KYC records only: no selfie or liveness video is ingested, not
 	// even for a record that carries its own `biometric_consent_at`, and no face
-	// template is built. Cannot be combined with `face_templates`. Sending `false`
-	// lifts a skip chosen on the dry run. Sending `true` clears the attestation and
-	// `face_templates`.
+	// template is built. Only `skip_selfies=true` together with
+	// `face_templates=true` is rejected as a conflicting pair. `skip_selfies=false`
+	// alone lifts a saved skip without adding an attestation. Sending `true` clears
+	// the attestation and `face_templates`, even with
+	// `lawful_basis_confirmed=true`.
 	SkipSelfies Opt[bool] `json:"skip_selfies"`
 
 	// Version of the attestation wording you confirmed. Defaults to the current

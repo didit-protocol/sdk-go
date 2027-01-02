@@ -486,7 +486,7 @@ func TestPhoneLookupsList(t *testing.T) {
 }
 
 func TestPhoneNetworkRegistrationsCreate(t *testing.T) {
-	client, mock := newMockClient(t, 201, "application/json", `{"registration_id":"nr_5b1e7a902c434d688f150a9c3e6d7b22","feature":"sim_swap","country":"BR","use_case":"account_recovery","status":"partly_approved","networks":[{"name":"Mobile network A","status":"approved","decided_at":"2026-11-20T15:02:00Z","reason":null},{"name":"Mobile network B","status":"in_review","decided_at":null,"reason":null}],"live_at":null,"test_access":"on","test_numbers":[{"phone_number":"+34600000012","status":"verified"}]}`)
+	client, mock := newMockClient(t, 201, "application/json", `{"registration_id":"nr_5b1e7a902c434d688f150a9c3e6d7b22","feature":"sim_swap","country":"BR","use_case":"account_recovery","status":"submitted","networks":[{"name":"Mobile network A","status":"submitted","decided_at":null,"reason":null},{"name":"Mobile network B","status":"submitted","decided_at":null,"reason":null}],"live_at":null,"test_access":"on","test_numbers":[]}`)
 	var params didit.PhoneNetworkRegistrationRequest
 	mustUnmarshal(t, `{"feature":"sim_swap","country":"BR","use_case":"account_recovery","networks":["Mobile network A","Mobile network B"],"company_name":"Demo Application S.L.","website":"https://app.example.com","purpose":"Check for a recent SIM change before a password reset","monthly_volume":20000}`, &params)
 	res, err := client.Phone.Network.Registrations.Create(context.Background(), params)
@@ -527,7 +527,7 @@ func TestPhoneNetworkRegistrationsList(t *testing.T) {
 }
 
 func TestPhoneNetworkRegistrationsRetrieve(t *testing.T) {
-	client, mock := newMockClient(t, 200, "application/json", `{"registration_id":"nr_5b1e7a902c434d688f150a9c3e6d7b22","feature":"sim_swap","country":"BR","use_case":"account_recovery","status":"partly_approved","networks":[{"name":"Mobile network A","status":"approved","decided_at":"2026-11-20T15:02:00Z","reason":null},{"name":"Mobile network B","status":"in_review","decided_at":null,"reason":null}],"live_at":null,"test_access":"on","test_numbers":[{"phone_number":"+34600000012","status":"verified"}]}`)
+	client, mock := newMockClient(t, 200, "application/json", `{"registration_id":"nr_5b1e7a902c434d688f150a9c3e6d7b22","feature":"sim_swap","country":"BR","use_case":"account_recovery","status":"partly_approved","networks":[{"name":"Mobile network A","status":"approved","decided_at":"2026-11-20T15:02:00Z","reason":null},{"name":"Mobile network B","status":"in_review","decided_at":null,"reason":null}],"live_at":"2026-11-20T15:02:00Z","test_access":"on","test_numbers":[{"phone_number":"+34600000012","status":"verified"}]}`)
 	res, err := client.Phone.Network.Registrations.Retrieve(context.Background(), "registration-id-1")
 	if err != nil {
 		t.Fatal(err)
@@ -535,7 +535,7 @@ func TestPhoneNetworkRegistrationsRetrieve(t *testing.T) {
 	req := mock.single(t)
 	req.expect(t, "GET", "/v3/phone/network/registrations/registration-id-1/")
 	req.expectAPIKey(t)
-	expectFields(t, res.JSON, []string{"registration_id", "feature", "country", "use_case", "status", "networks", "test_access", "test_numbers"})
+	expectFields(t, res.JSON, []string{"registration_id", "feature", "country", "use_case", "status", "networks", "live_at", "test_access", "test_numbers"})
 }
 
 func TestPhoneNetworkRegistrationsTestNumbersCreate(t *testing.T) {
@@ -777,7 +777,7 @@ func TestPhoneSilentEligibility(t *testing.T) {
 }
 
 func TestPhoneSilentRegistrationsCreate(t *testing.T) {
-	client, mock := newMockClient(t, 201, "application/json", `{"registration_id":"sr_7c2d9e146a584b039e271d4f8a0b5c33","country":"BR","status":"in_review","networks":[{"name":"Mobile network A","status":"approved","decided_at":"2026-11-20T15:02:00Z","reason":null},{"name":"Mobile network B","status":"in_review","decided_at":null,"reason":null}],"live_at":null}`)
+	client, mock := newMockClient(t, 201, "application/json", `{"registration_id":"sr_7c2d9e146a584b039e271d4f8a0b5c33","country":"BR","status":"submitted","networks":[{"name":"Mobile network A","status":"submitted","decided_at":null,"reason":null},{"name":"Mobile network B","status":"submitted","decided_at":null,"reason":null}],"live_at":null}`)
 	var params didit.PhoneSilentRegistrationRequest
 	mustUnmarshal(t, `{"country":"BR","use_case":"login","company_name":"Demo Application S.L.","website":"https://app.example.com","monthly_volume":40000}`, &params)
 	res, err := client.Phone.Silent.Registrations.Create(context.Background(), params)
@@ -792,7 +792,7 @@ func TestPhoneSilentRegistrationsCreate(t *testing.T) {
 }
 
 func TestPhoneSilentRegistrationsRetrieve(t *testing.T) {
-	client, mock := newMockClient(t, 200, "application/json", `{"registration_id":"sr_7c2d9e146a584b039e271d4f8a0b5c33","country":"BR","status":"partly_approved","networks":[{"name":"Mobile network A","status":"approved","decided_at":"2026-11-20T15:02:00Z","reason":null},{"name":"Mobile network B","status":"rejected","decided_at":"2026-11-20T16:40:00Z","reason":"Use case not covered by the approval"}],"live_at":"2026-11-21T08:00:00Z"}`)
+	client, mock := newMockClient(t, 200, "application/json", `{"registration_id":"sr_7c2d9e146a584b039e271d4f8a0b5c33","country":"BR","status":"partly_approved","networks":[{"name":"Mobile network A","status":"approved","decided_at":"2026-11-20T15:02:00Z","reason":null},{"name":"Mobile network B","status":"rejected","decided_at":"2026-11-20T16:40:00Z","reason":"Use case not covered by the approval"}],"live_at":"2026-11-20T15:02:00Z"}`)
 	res, err := client.Phone.Silent.Registrations.Retrieve(context.Background(), "registration-id-1")
 	if err != nil {
 		t.Fatal(err)
