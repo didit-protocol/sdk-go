@@ -89,14 +89,15 @@ func (r *WorkflowsService) Retrieve(ctx context.Context, settingsUUID string, op
 // Update a workflow. Versioning depends on the `status` field you send and the
 // current state of the version: (1) no `status` on a **published** version →
 // the published version is updated in place (same `uuid`, same `version`); (2)
-// no `status` on a **draft** → the draft is updated and immediately published;
-// (3) `status: "published"` on a **published** version → a NEW published
-// version is created under the same `workflow_id` (new `uuid`, `version` + 1)
-// and returned, and any existing draft in the group is deleted; (4) `status:
-// "draft"` keeps a draft as a draft (autosave) but is rejected with 400 on a
-// published version (`"Cannot revert a published version to draft."`). The body
-// accepts the same strict field whitelist as create - unknown keys are rejected
-// with 400.
+// no `status` on a **draft** → the draft is edited in place and stays a draft:
+// send `status: "published"` to publish it; (3) `status: "published"` on a
+// **published** version → a NEW published version is created under the same
+// `workflow_id` and returned, with a new `uuid` and a `version` one above the
+// highest remaining version, and the group's open draft is deleted; (4)
+// `status: "draft"` keeps a draft as a draft (autosave) but is rejected with
+// 400 on a published version (`"Cannot revert a published version to draft."`).
+// The body accepts the same strict field whitelist as create - unknown keys are
+// rejected with 400.
 //
 //	PATCH /v3/workflows/{settings_uuid}/
 func (r *WorkflowsService) Update(ctx context.Context, settingsUUID string, params SimpleWorkflowUpdateRequest, opts ...option.RequestOption) (*WorkflowDetail, error) {
@@ -203,15 +204,15 @@ type SimpleWorkflowFeature struct {
 	// `both` so each session can bring its own, or send `status: "draft"` and add
 	// the documents before you publish. `signature_level: "aes"` is refused with
 	// `aes_not_available` while `signature_availability.aes` is `false` on the
-	// workflow. For `BANK_VERIFICATION`, `bank_countries` is a whitelist: an empty
-	// map offers no bank and runs no check; see [Bank
+	// workflow. For `BANK_VERIFICATION`, with an empty `bank_countries` map, the
+	// picker lists no countries unless `bank_auto_add_countries` is on; see [Bank
 	// Verification](/management-api/workflows/feature-configs#bank-verification)
-	// for every key. The node is accepted only on an account where Bank
-	// Verification is enabled. For `OCR`, `methods` selects which ID Verification
-	// methods each country may use (document capture, non-doc lookup against a
-	// government or other authoritative source, and digital identity wallets); omit
-	// it and every country is document capture only. For `SIGNATURE`, see
-	// [E-signature
+	// for every key. Bank ownership needs no account activation; live coverage
+	// depends on the country and the method. For `OCR`, `methods` selects which ID
+	// Verification methods each country may use (document capture, non-doc lookup
+	// against a government or other authoritative source, and digital identity
+	// wallets); omit it and every country is document capture only. For
+	// `SIGNATURE`, see [E-signature
 	// settings](/management-api/workflows/feature-configs#e-signature):
 	// `signature_level` accepts `simple` (the default, no ID verification, email or
 	// phone needed), `aes` and `qes` (Qualified, not available yet: it is refused
@@ -328,8 +329,9 @@ type WorkflowDetail struct {
 	// Version number within the workflow.
 	Version int64 `json:"version"`
 
-	// Draft versions are editable; published versions are immutable and used for
-	// new sessions.
+	// New sessions using the stable `workflow_id` select the latest published
+	// version. Drafts are editable. An update without `status` changes a published
+	// version in place, and its open sessions can see the edit.
 	Status WorkflowDetailStatus `json:"status"`
 
 	// When this version was published. `null` for drafts.
@@ -402,10 +404,11 @@ type WorkflowDetail struct {
 	// `signature_level`. Returned on `kyc`, `kyb` and graph workflows.
 	SignatureAvailability WorkflowDetailSignatureAvailability `json:"signature_availability"`
 
-	// Whether a simple KYC or KYB workflow runs Bank verification. It runs after
-	// the contact steps (and Location verification) and before database validation,
-	// AML and IP analysis. Bank verification is not generally available yet:
-	// turning it on is refused wherever it is not enabled.
+	// Whether a simple KYC or KYB workflow runs Bank verification. Every account
+	// can include it; live coverage depends on the country and the method. It runs
+	// after the contact steps and before IP analysis. In KYC it also runs after
+	// Location verification and before database validation and AML. In KYB, company
+	// AML runs earlier. These positions apply to the steps the workflow turns on.
 	IsBankVerificationEnabled bool `json:"is_bank_verification_enabled"`
 
 	// Bank verification settings of a simple workflow, with the same keys a
@@ -456,8 +459,9 @@ const (
 	WorkflowDetailWorkflowTypePhoneVerification         WorkflowDetailWorkflowType = "phone_verification"
 )
 
-// WorkflowDetailStatus: Draft versions are editable; published versions are
-// immutable and used for new sessions.
+// WorkflowDetailStatus: New sessions using the stable `workflow_id` select the
+// latest published version. Drafts are editable. An update without `status`
+// changes a published version in place, and its open sessions can see the edit.
 //
 // WorkflowDetailStatus is a string with known values below. The set is open:
 // other values may appear and never cause an error.
@@ -552,8 +556,9 @@ type WorkflowListItem struct {
 	// True when the workflow has no custom workflow graph.
 	IsSimpleWorkflow bool `json:"is_simple_workflow"`
 
-	// True when this version is a `draft` (drafts are editable in place; published
-	// versions are immutable in the Console).
+	// True when this version is a `draft` (the advanced editor changes a workflow
+	// through a draft; a published version can still be updated in place, from the
+	// simple editor or the API).
 	IsEditable bool `json:"is_editable"`
 
 	// Public shareable verification URL for this workflow
@@ -576,7 +581,7 @@ type WorkflowListItem struct {
 	// Version status. New sessions use the latest `published` version of a group.
 	Status WorkflowListItemStatus `json:"status"`
 
-	// True when any version in this `workflow_id` group is currently a draft.
+	// True when this `workflow_id` group has an open draft.
 	HasDraft bool `json:"has_draft"`
 
 	// Who created this version: `{name, email, type}` where `type` is `user`
@@ -646,10 +651,10 @@ type SimpleWorkflowUpdateRequest struct {
 	// Set this workflow as the default for new sessions.
 	IsDefault Opt[bool] `json:"is_default"`
 
-	// Controls versioning. Omit to update the current version in place (drafts
-	// auto-publish). `published` on an already-published version creates and
-	// returns a NEW version. `draft` is only valid while the version is still a
-	// draft.
+	// Controls versioning. Omit to update the current version in place: a draft
+	// stays a draft until you send `published`. `published` on an already-published
+	// version creates and returns a NEW version. `draft` is only valid while the
+	// version is still a draft.
 	Status Opt[SimpleWorkflowUpdateRequestStatus] `json:"status"`
 
 	// If provided, this replaces the full feature order and configuration.
@@ -701,9 +706,9 @@ func (r SimpleWorkflowUpdateRequest) MarshalJSON() ([]byte, error) {
 }
 
 // SimpleWorkflowUpdateRequestStatus: Controls versioning. Omit to update the
-// current version in place (drafts auto-publish). `published` on an
-// already-published version creates and returns a NEW version. `draft` is only
-// valid while the version is still a draft.
+// current version in place: a draft stays a draft until you send `published`.
+// `published` on an already-published version creates and returns a NEW
+// version. `draft` is only valid while the version is still a draft.
 //
 // SimpleWorkflowUpdateRequestStatus is a string with known values below. The
 // set is open: other values may appear and never cause an error.

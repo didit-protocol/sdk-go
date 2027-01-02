@@ -9858,7 +9858,7 @@ type BankVerificationResult struct {
 	// The evaluated account. `null` until an account is evaluated.
 	Account BankVerificationResultAccount `json:"account"`
 
-	// How the account holder compared with the verified identity. `null` until an
+	// How the account compared with the session's reference name. `null` until an
 	// account is evaluated.
 	Ownership BankVerificationResultOwnership `json:"ownership"`
 
@@ -9979,8 +9979,7 @@ type BankVerificationResultRoute struct {
 	ProviderKey      string                                      `json:"provider_key"`
 	CredentialSource BankVerificationResultRouteCredentialSource `json:"credential_source"`
 
-	// Whether Didit's own route stood in for a marketplace provider that could not
-	// connect.
+	// True when a native route was selected in place of a named provider.
 	IsFallback bool `json:"is_fallback"`
 
 	// The marketplace connection used, for `byok`.
@@ -10143,8 +10142,8 @@ const (
 	BankVerificationResultAccountHolderTypeUnknown  BankVerificationResultAccountHolderType = "unknown"
 )
 
-// BankVerificationResultOwnership: How the account holder compared with the
-// verified identity. `null` until an account is evaluated.
+// BankVerificationResultOwnership: How the account compared with the session's
+// reference name. `null` until an account is evaluated.
 type BankVerificationResultOwnership struct {
 	// `partial_match` is a close match. `not_verifiable`: the bank answered with no
 	// holder to compare. `unknown`: the evidence could not be read, or there was no
