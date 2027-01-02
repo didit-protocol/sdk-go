@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.102.0](https://github.com/didit-protocol/sdk-go/compare/v1.101.0...v1.102.0) (2027-01-02)
+
+
+### Features
+
+* **spec:** sync API spec 2027-01-02 ([af75f74](https://github.com/didit-protocol/sdk-go/commit/af75f747fb21cc1016278b46e7099ae51a3bf171))
+
+
+### API changes that can break typed code
+
+* **spec:** `POST /v3/phone/risk/` request body `tier`: enum value "social" removed ([af75f74](https://github.com/didit-protocol/sdk-go/commit/af75f747fb21cc1016278b46e7099ae51a3bf171))
+
 ## [1.101.0](https://github.com/didit-protocol/sdk-go/compare/v1.100.0...v1.101.0) (2027-01-02)
 
 
