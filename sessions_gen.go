@@ -5237,7 +5237,11 @@ const (
 
 // SessionDecisionDecisionTraceActor: The reviewer behind a manual decision.
 type SessionDecisionDecisionTraceActor struct {
-	User      string `json:"user"`
+	User string `json:"user"`
+
+	// Who set the status: `CONSOLE_USER` (a teammate in the Console), `API_KEY` (a
+	// call with your API key), `SYSTEM` (no person or key on record) or
+	// `investigator` (a decision taken through an Investigator report).
 	ActorType string `json:"actor_type"`
 
 	// JSON describes the decoded object: raw JSON, present, null and unknown
